@@ -194,7 +194,7 @@ test('provenance, functional categories and two-level source index stay independ
     { sourceGroup: other, modelInvocable: false, categoryId: 'tools-automation' },
   ]
   const index = buildSourceIndex(cards)
-  assert.deepEqual(index.map((n) => n.name), ['官方宿主', '第三方插件', 'open-pstack 技能包', '本地其他来源', '手动安装'])
+  assert.deepEqual(index.map((n) => n.name), ['官方宿主', '第三方插件', 'open-pstack 技能包', '本地其他来源'])
   const packNode = index.find((n) => n.name === 'open-pstack 技能包')
   assert.deepEqual(packNode.children.map((c) => c.name), ['基础原则', '工作流'])
   const principleNode = packNode.children.find((c) => c.name === '基础原则')
@@ -242,9 +242,10 @@ test('sidebar entry id and main panel key stay identical for the real client bun
 
 
 test('source group summary uses every actual invocation state, not only writable or filtered members', () => {
-  assert.equal(SOURCE_LEVEL1.length, 5)
+  assert.equal(SOURCE_LEVEL1.length, 4)
   assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'external').name, '本地其他来源')
-  assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'other').name, '手动安装')
+  assert.equal(SOURCE_LEVEL1.some((x) => x.id === 'other'), false)
+  assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'external').name, '本地其他来源')
   const official = [
     { modelInvocable: true, writable: false, sourceGroup: { level1Id: 'official-host', level1Key: 'official-host', leafKey: 'official-host--office', level2Id: 'office', level2Name: '办公文档', level2Hint: '' } },
   ]
@@ -272,21 +273,42 @@ test('source group summary uses every actual invocation state, not only writable
   assert.equal(ext.offCount, 1)
   assert.equal(ext.writableCount, 3)
   assert.equal(ext.mixed, true)
-  const none = buildSourceIndex([]).find((n) => n.id === 'other')
-  assert.equal(none.state, 'empty')
-  assert.equal(none.count, 0)
+  // Legacy 「手动安装」 members fold into 本地其他来源; the retired bucket is gone.
+  const legacy = buildSourceIndex([{ modelInvocable: true, writable: false, sourceGroup: { level1Id: 'other', level1Key: 'other', leafKey: 'external--x', level2Id: 'x', level2Name: 'X' } }])
+  assert.equal(legacy.some((n) => n.id === 'other'), false)
+  const folded = legacy.find((n) => n.id === 'external')
+  assert.equal(folded.count, 1)
+  assert.equal(folded.children.length, 1)
 })
 
 
-test('only open-pstack middle groups carry fold UI; third-level categories contain no fold controls', () => {
+test('category rows are plain headers: no caret, no folding state anywhere', () => {
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  const start = src.indexOf('function SourceGrandSection(props)')
-  const drawer = src.indexOf('function DetailDrawer(props)', start)
-  assert.ok(start > 0 && drawer > start)
-  const grand = src.slice(start, drawer)
-  assert.equal(grand.includes('aria-expanded'), false, 'third-level category must not toggle folding')
-  assert.equal(grand.includes('折叠第三级分类'), false)
-  assert.equal(grand.includes('smc-caret'), false)
-  assert.match(src, /node\.id === 'skill-pack' \? 'smc-source-fold-' \+ node\.id : null/)
-  assert.match(src, /setCollapsed\(!collapsed\)/)
+  assert.equal(src.includes('foldedKeys'), false)
+  assert.equal(src.includes('onFold'), false)
+  assert.equal(src.includes('setCollapsed'), false)
+  assert.equal(src.includes('smc-fold-title'), false)
+  assert.equal(src.includes('smc-rail-fold'), false)
+  const cat = src.slice(src.indexOf('function CategorySection('), src.indexOf('function MasterSwitch('))
+  assert.ok(cat.includes("h('h2', { className: 'smc-group-name'"))
+  const source = src.slice(src.indexOf('function SourceGroupSection('), src.indexOf('function DetailDrawer('))
+  assert.ok(source.includes('h(PagedGrid, { id: bodyId, cards: visibleChildCards, renderCard })'))
+  assert.ok(source.includes("id: 'smc-source-' + child.id"))
+})
+
+test('fixed frame: only the list scrolls; baseline left rail; drawer body is the sole drawer scroller', () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const css = src.slice(src.indexOf('const CSS = `'), src.indexOf('@media (max-width'))
+  assert.match(css, /\.smc-root\{[^}]*max-height:calc\(100vh - 44px\);overflow:hidden/)
+  assert.match(css, /\.smc-content\{[^}]*max-height:calc\(100vh - 196px\);overflow-y:auto;overscroll-behavior:contain/)
+  assert.match(css, /\.smc-content>\*\{flex:0 0 auto;min-height:0\}/)
+  assert.match(css, /\.smc-rail-cats\{[^}]*max-height:calc\(\(100vh - 500px\) \* 0\.8\);overflow-y:auto/)
+  assert.match(css, /\.smc-drawer-body\{[^}]*overflow-y:auto;overscroll-behavior:contain/)
+  assert.equal(src.includes('smc-drawer-listpane'), false)
+  const drawer = src.slice(src.indexOf('function DetailDrawer('), src.indexOf('const PACK_ACTIVE'))
+  assert.ok(drawer.includes("el.style.setProperty('overflow', 'hidden', 'important')"))
+  assert.ok(drawer.includes("closeRef.current?.focus({ preventScroll: true })"))
+  assert.ok(drawer.includes('SKILL.md 原文'))
+  assert.equal(drawer.includes('DrawerCatalog'), false)
+  assert.match(drawer, /event\.deltaY < 0 \? inner\.scrollTop <= 0 : inner\.scrollTop >= max - 1/)
 })

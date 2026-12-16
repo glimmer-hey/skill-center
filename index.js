@@ -48,7 +48,10 @@ export function apply(ctx) {
     ctx.on('skills/change', () => { runtime.revision += 1 })
   } catch {}
 
-  const routes = createRoutes({ ctx, store, runtime, market, harnessHome, packs, pluginDir })
+  const routes = createRoutes({
+    ctx, store, runtime, market, harnessHome, packs, pluginDir,
+    onRescan: () => { try { localProvider.rescan() } catch {} },
+  })
   ctx.effect(() => () => localProvider.dispose(), 'skill-center: local provider')
   ctx.effect(() => {
     const disposers = routes.map((route) => ctx.webServer.register(route))

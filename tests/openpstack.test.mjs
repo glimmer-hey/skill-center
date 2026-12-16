@@ -161,7 +161,7 @@ test('background prompt includes the dual indexes, detailed function guide and c
     pack: { installedVersion: '0.9.188', packageName: 'open-pstack' },
   })
   assert.match(prompt, /来源层级索引/)
-  assert.ok(prompt.includes('官方宿主 / 第三方插件 / open-pstack 技能包 / 本地其他来源 / 手动安装'))
+  assert.ok(prompt.includes('官方宿主 / 第三方插件 / open-pstack 技能包 / 本地其他来源'))
   assert.match(prompt, /基础原则.*工作流/)
   assert.match(prompt, /第三层/)
   assert.match(prompt, /功能场景索引/)

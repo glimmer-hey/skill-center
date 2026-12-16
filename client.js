@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useMemo, useRef, useCallback } = React
+    const { useState, useEffect, useMemo, useRef, useCallback, Fragment } = React
 
     const NS = 'skill-center'
     const API = 'api/skill-center/'
@@ -45,6 +45,8 @@ window.__ModuleLoader__.load({
       marketInstall: (name) => apiCall('market-install', { method: 'POST', body: { name } }),
       deleteSkill: (name) => apiCall('delete-skill', { method: 'POST', body: { name } }),
       openPstackUpdate: () => apiCall('openpstack-update', { method: 'POST', body: {} }),
+      rescan: () => apiCall('rescan', { method: 'POST', body: {} }),
+      checkVersion: () => apiCall('check-version', { method: 'POST', body: {} }),
     }
 
     function fmtTime(iso) {
@@ -146,20 +148,15 @@ window.__ModuleLoader__.load({
         return run
       }, [])
 
+      // One snapshot on mount. No polling and no reload on focus: the data is
+      // refreshed only by the explicit 刷新 / 重新扫描 / 检查更新 actions.
       useEffect(() => {
         alive.current = true
         reload(false)
-        const timer = setInterval(() => { if (document.visibilityState === 'visible') reload(true) }, 3000)
-        const onShow = () => { if (document.visibilityState === 'visible') reload(true) }
-        document.addEventListener('visibilitychange', onShow)
-        window.addEventListener('focus', onShow)
         return () => {
           alive.current = false
           queued.current = false
           pending.current = null
-          clearInterval(timer)
-          document.removeEventListener('visibilitychange', onShow)
-          window.removeEventListener('focus', onShow)
         }
       }, [reload])
 
@@ -187,9 +184,10 @@ window.__ModuleLoader__.load({
     }
 
     function Kpi(props) {
-      return h('div', { className: 'smc-kpi' },
+      return h('div', { className: 'smc-kpi' + (props.children ? ' smc-kpi--action' : '') },
         h('div', { className: 'smc-kpi-value' }, String(props.value)),
-        h('div', { className: 'smc-kpi-label' }, props.label))
+        h('div', { className: 'smc-kpi-label' }, props.label),
+        props.children || null)
     }
 
     const CATEGORY_VISUAL = {
@@ -263,6 +261,32 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const PAGE_SIZE = 12
+
+    // Cards render a page at a time: 85 cards with inline diagrams were the
+    // heaviest part of opening the page.
+    function PagedGrid({ id, cards, renderCard, pageSize = PAGE_SIZE }) {
+      const [page, setPage] = React.useState(1)
+      const total = Math.max(1, Math.ceil(cards.length / pageSize))
+      const current = Math.min(page, total)
+      const slice = cards.slice((current - 1) * pageSize, current * pageSize)
+      return h(Fragment, null,
+        h('div', { id, className: 'smc-grid' }, slice.map(renderCard)),
+        total > 1
+          ? h('div', { className: 'smc-pager' },
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini', disabled: current <= 1,
+              onClick: () => setPage(current - 1),
+            }, '上一页'),
+            h('span', { className: 'smc-pager-info' }, '第 ' + current + ' / ' + total + ' 页 · 共 ' + cards.length + ' 个'),
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini', disabled: current >= total,
+              onClick: () => setPage(current + 1),
+            }, '下一页'))
+          : null
+      )
+    }
+
     function SkillCard(props) {
       const s = props.skill
       const busy = props.busy === s.name
@@ -317,22 +341,19 @@ window.__ModuleLoader__.load({
     function CategorySection(props) {
       const g = props.group
       const cards = props.cards
-      const [collapsed, setCollapsed] = useState(false)
       return h('section', { id: 'smc-cat-' + g.id, className: 'smc-group' },
         h('div', { className: 'smc-group-head' },
-          h('button', {
-            type: 'button', className: 'smc-caret', 'aria-expanded': String(!collapsed),
-            'aria-label': collapsed ? '展开分类 ' + g.name : '折叠分类 ' + g.name,
-            onClick: () => setCollapsed(!collapsed),
-          }, collapsed ? '▸' : '▾'),
           h('h2', { className: 'smc-group-name', title: g.hint || '' }, g.name),
           g.hint ? h('span', { className: 'smc-group-hint' }, g.hint) : null,
           h('span', { className: 'smc-count' }, props.filterActive ? cards.length + ' / ' + g.count + ' 个' : g.count + ' 个'),
           h('span', { className: 'smc-count' }, g.onCount + ' 个模型可调用 / ' + g.offCount + ' 个不可调用')
         ),
-        collapsed ? null : h('div', { className: 'smc-grid' }, cards.map((s) => h(SkillCard, {
-          key: s.name, skill: s, busy: props.busyName, onOpen: props.onOpen, onToggleModel: props.onToggleModel,
-        })))
+        h(PagedGrid, {
+          id: 'smc-grid-' + g.id, cards,
+          renderCard: (s) => h(SkillCard, {
+            key: s.name, skill: s, busy: props.busyName, onOpen: props.onOpen, onToggleModel: props.onToggleModel,
+          }),
+        })
       )
     }
 
@@ -359,11 +380,14 @@ window.__ModuleLoader__.load({
       // Only the open-pstack middle groups own folding. Both the whole header
       // row and its keyboard-focusable heading toggle the same local state;
       // nested switches stop propagation, so changing invocation never folds it.
-      const foldKey = node.id === 'skill-pack' ? 'smc-source-fold-' + node.id : null
-      const [collapsed, setCollapsed] = useState(false)
       const renderCard = (s) => h(SkillCard, {
         key: s.name, skill: s, busy: props.busyName, onOpen: props.onOpen, onToggleModel: props.onToggleModel,
       })
+      const shown = node.children.filter((c) => (c.visibleCards || []).length > 0)
+      const [page, setPage] = useState(1)
+      const total = Math.max(1, shown.length)
+      const current = Math.min(page, total)
+      const pageChild = shown[current - 1] || null
       return h('section', { id: 'smc-source-' + node.id, className: 'smc-group smc-source-group' },
         h('div', { className: 'smc-group-head smc-source-head' },
           h('h2', { className: 'smc-group-name' }, node.name),
@@ -381,27 +405,26 @@ window.__ModuleLoader__.load({
             })
           )
         ),
+        total > 1
+          ? h('div', { className: 'smc-pager smc-pager--top' },
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini', disabled: current <= 1,
+              onClick: () => setPage(current - 1),
+            }, '上一页'),
+            h('span', { className: 'smc-pager-info' }, '第 ' + current + ' / ' + total + ' 页 · ' + (pageChild ? pageChild.name : '') + ' · ' + (pageChild ? (pageChild.visibleCards || []).length : 0) + ' 个技能'),
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini', disabled: current >= total,
+              onClick: () => setPage(current + 1),
+            }, '下一页'))
+          : null,
         h('div', { className: 'smc-source-children' },
-          node.children.map((child) => {
+          (pageChild ? [pageChild] : []).map((child) => {
             const visibleChildCards = child.visibleCards || []
             if (visibleChildCards.length === 0) return null
             const grandchildren = Array.isArray(child.children) ? child.children : []
-            const foldable = !!foldKey
-            const bodyId = foldKey ? foldKey + '-' + child.id + '-body' : null
+            const bodyId = 'smc-source-body-' + child.id
             return h('div', { key: child.id, id: 'smc-source-' + child.id, className: 'smc-source-child' },
-              h('div', {
-                className: 'smc-source-child-head' + (foldable ? ' smc-source-child-head--foldable' : ''),
-                onClick: foldable ? (e) => {
-                  if (e.target.closest?.('button, a, input, select')) return
-                  setCollapsed(!collapsed)
-                } : undefined,
-              },
-                foldable ? h('button', {
-                  type: 'button', className: 'smc-fold-label',
-                  'aria-expanded': String(!collapsed), 'aria-controls': bodyId,
-                  title: (collapsed ? '展开' : '折叠') + ' ' + child.name,
-                  onClick: (e) => { e.stopPropagation(); setCollapsed(!collapsed) },
-                }, h('span', { className: 'smc-source-child-name' }, child.name)) :
+              h('div', { className: 'smc-source-child-head' },
                 h('div', { className: 'smc-source-child-title' },
                   h('h3', { className: 'smc-source-child-name' }, child.name),
                   child.hint ? h('span', { className: 'smc-source-child-hint' }, child.hint) : null
@@ -419,7 +442,7 @@ window.__ModuleLoader__.load({
                   })
                 )
               ),
-              foldable && collapsed ? null : (grandchildren.length > 0
+              grandchildren.length > 0
                 ? h('div', { id: bodyId, className: 'smc-source-grandchildren' },
                   grandchildren.map((grand) => h(SourceGrandSection, {
                     key: grand.id, grand, parent: child, visibleCards: grand.visibleCards || [],
@@ -427,8 +450,7 @@ window.__ModuleLoader__.load({
                     onMaster: props.onMaster, level1Id: node.id,
                   }))
                 )
-                : h('div', { id: bodyId, className: 'smc-grid' }, visibleChildCards.map(renderCard)))
-            )
+                : h(PagedGrid, { id: bodyId, cards: visibleChildCards, renderCard }))
           })
         )
       )
@@ -459,7 +481,7 @@ window.__ModuleLoader__.load({
             })
           )
         ),
-        h('div', { id: bodyId, className: 'smc-grid' }, props.visibleCards.map(props.renderCard))
+        h(PagedGrid, { id: bodyId, cards: props.visibleCards, renderCard: props.renderCard })
       )
     }
 
@@ -476,8 +498,38 @@ window.__ModuleLoader__.load({
       const [confirmDelete, setConfirmDelete] = useState(false)
       const [deleting, setDeleting] = useState(false)
       const closeRef = useRef(null)
+      const bodyRef = useRef(null)
+      const wheel = (event) => {
+        if (event.ctrlKey) return
+        let inner = event.target
+        while (inner && inner !== document.body && inner !== document.documentElement) {
+          if (inner.scrollHeight > inner.clientHeight + 1 && /(auto|scroll|overlay)/.test(window.getComputedStyle(inner).overflowY)) break
+          inner = inner.parentElement
+        }
+        if (!inner || inner === document.body || inner === document.documentElement) return
+        const max = inner.scrollHeight - inner.clientHeight
+        if (event.deltaY < 0 ? inner.scrollTop <= 0 : inner.scrollTop >= max - 1) event.preventDefault()
+      }
       useEffect(() => {
-        try { closeRef.current?.focus() } catch {}
+        const screen = document.documentElement, browsed = document.body, root = document.querySelector('.smc-root')
+        const scroller = browsed.scrollWidth > browsed.clientWidth || browsed.scrollTop > 0 ? browsed : screen
+        const top = scroller.scrollTop, left = scroller.scrollLeft
+        for (const el of [screen, browsed, root]) {
+          if (!el) continue
+          el.style.setProperty('overflow', 'hidden', 'important')
+          el.style.setProperty('overflow-anchor', 'none', 'important')
+        }
+        scroller.scrollTop = top; scroller.scrollLeft = left
+        return () => {
+          for (const el of [screen, browsed, root]) {
+            if (!el) continue
+            el.style.removeProperty('overflow'); el.style.removeProperty('overflow-anchor')
+          }
+          scroller.scrollTop = top; scroller.scrollLeft = left
+        }
+      }, [])
+      useEffect(() => {
+        try { closeRef.current?.focus({ preventScroll: true }) } catch {}
         const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); props.onClose() } }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
@@ -485,6 +537,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         let alive = true
         setDetail(null); setDetailError(''); setCopyState(''); setConfirmDelete(false); setDeleting(false)
+        if (bodyRef.current) bodyRef.current.scrollTop = 0
         api.detail(s.name).then((d) => { if (alive) setDetail(d) }).catch((e) => { if (alive) setDetailError(e.message || String(e)) })
         return () => { alive = false }
       }, [s.name])
@@ -535,7 +588,7 @@ window.__ModuleLoader__.load({
             h('h2', { className: 'smc-drawer-title' }, s.name),
             h('button', { ref: closeRef, type: 'button', className: 'smc-btn smc-btn--ghost', onClick: props.onClose, 'aria-label': '关闭详情' }, '关闭')
           ),
-          h('div', { className: 'smc-drawer-body' },
+          h('div', { className: 'smc-drawer-body', ref: bodyRef, tabIndex: 0, role: 'region', 'aria-label': '技能详情', onWheel: wheel },
             h('div', { className: 'smc-quick-read' },
               h('div', { className: 'smc-quick-head' },
                 h('span', { className: 'smc-invocation-title' }, '功能速览'),
@@ -629,7 +682,16 @@ window.__ModuleLoader__.load({
 
     function PackUpdatePanel(props) {
       const p = props.pack
+      const [check, setCheck] = useState(null)
       if (!p) return null
+      const onCheck = async () => {
+        if (check?.busy) return
+        setCheck({ busy: true })
+        try {
+          const r = await api.checkVersion()
+          setCheck({ busy: false, ...r })
+        } catch (e) { setCheck({ busy: false, ok: false, error: e.message || String(e) }) }
+      }
       const u = p.lastUpdate || {}
       const active = PACK_ACTIVE.has(u.status)
       const attention = u.status === 'needs_attention' || u.status === 'failed'
@@ -641,8 +703,22 @@ window.__ModuleLoader__.load({
             h('span', { className: 'smc-pack-version' }, '已装 v' + p.installedVersion),
             p.latestVersion && p.latestVersion !== p.installedVersion
               ? h(Badge, { tone: 'new' }, '最新 v' + p.latestVersion)
-              : null
+              : null,
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini', disabled: !!check?.busy,
+              title: '联网查询 npm 上的 open-pstack 最新版本（只在点击时查询）',
+              onClick: onCheck,
+            }, check?.busy ? '查询中…' : '检查更新')
           ),
+          check && !check.busy && check.ok
+            ? h('div', { className: 'smc-pack-version-check' + (check.hasNew ? ' smc-pack-version-check--new' : '') },
+              check.hasNew
+                ? '有新版 v' + check.latestVersion + '（当前 v' + check.installedVersion + '）：点右侧「更新 open-pstack 技能包」启动后台 agent，先做 DSH 适配审查，通过后再替换本地技能。'
+                : '已是最新版本 v' + check.installedVersion + '（查询于 ' + fmtTime(check.checkedAt) + '）'
+            ) : null,
+          check && !check.busy && check.ok === false
+            ? h('div', { className: 'smc-pack-status smc-pack-status--warn' }, '检查失败：' + (check.error || '未知错误'))
+            : null,
           h('div', { className: 'smc-pack-meta' },
             p.managedCount + ' 个受管技能 · 来源 ' + (p.repo || 'npm:open-pstack') +
             ' · 固定排除 ' + ((p.excluded || []).join('、') || 'make-bot-ui') +
@@ -662,6 +738,16 @@ window.__ModuleLoader__.load({
 
     function OverviewTab(props) {
       const d = props.data
+      const [scanBusy, setScanBusy] = useState(false)
+      const onScan = async () => {
+        if (scanBusy) return
+        setScanBusy(true)
+        try {
+          const r = await api.rescan()
+          props.say?.(r?.ok === false ? (r.error || '扫描失败') : '扫描完成：共 ' + r.total + ' 个技能，新发现 ' + (r.newCount || 0) + ' 个', r?.ok === false ? 'error' : 'ok')
+          props.onReload?.()
+        } catch (e) { props.say?.(e.message || String(e), 'error') } finally { setScanBusy(false) }
+      }
       const [query, setQuery] = useState('')
       const [stateFilter, setStateFilter] = useState('all')
       // The management page opens by source hierarchy on every mount.
@@ -672,13 +758,34 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!pendingScroll) return
         const raf = window.requestAnimationFrame(() => {
-          const el = document.getElementById(pendingScroll.targetId)
-          if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          const list = document.getElementById('smc-cat-all')
+          const el = list ? list.querySelector('#' + pendingScroll.targetId.replace(/"/g, '')) : null
+          if (list && el) {
+            // Scroll only the list box; the page itself must never move.
+            const top = list.getBoundingClientRect().top
+            const offset = el.getBoundingClientRect().top - top + list.scrollTop - 8
+            list.scrollTop = Math.max(0, Math.ceil(offset + 8))
+          }
           try { history.replaceState(null, '', pendingScroll.hash) } catch {}
           setPendingScroll(null)
         })
         return () => window.cancelAnimationFrame(raf)
       }, [pendingScroll])
+
+      // Size the list to the space actually left below it, so the last card is
+      // never cut by the window edge, whatever the header above wraps to.
+      useEffect(() => {
+        const fit = () => {
+          const list = document.getElementById('smc-cat-all')
+          if (!list) return
+          const top = list.getBoundingClientRect().top
+          const avail = Math.max(240, window.innerHeight - top - 28)
+          list.style.maxHeight = avail + 'px'
+        }
+        fit()
+        window.addEventListener('resize', fit)
+        return () => window.removeEventListener('resize', fit)
+      }, [])
 
       const filtered = useMemo(() => d.skills.filter((s) => {
         if (!skillMatchesQuery(s, query)) return false
@@ -805,10 +912,23 @@ window.__ModuleLoader__.load({
         d.newCount > 0 ? h('div', { className: 'smc-banner smc-banner--new' },
           '新发现 ' + d.newCount + ' 个技能：' + d.skills.filter((s) => s.isNew).map((s) => s.name).join('、')) : null,
         h('div', { className: 'smc-kpis' },
-          h(Kpi, { value: d.total, label: '技能总数' }),
+          h(Kpi, { value: d.total, label: '技能总数' },
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini',
+              title: '重新读取当前状态（不扫描技能目录）',
+              onClick: () => props.onReload?.(),
+            }, '刷新')),
           h(Kpi, { value: onCount, label: '模型可调用' }),
           h(Kpi, { value: offCount, label: '模型不可调用' }),
-          h(Kpi, { value: d.newCount, label: '新发现' })
+          h('div', { className: 'smc-kpi smc-kpi--scan' },
+            h('div', { className: 'smc-kpi-value' }, String(d.newCount)),
+            h('div', { className: 'smc-kpi-label' }, '新发现'),
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini', disabled: scanBusy,
+              title: '重新读取技能目录，检查是否有新安装的技能',
+              onClick: onScan,
+            }, scanBusy ? '扫描中…' : '重新扫描')
+          )
         ),
         props.packs && props.packs.length
           ? props.packs.map((p) => h(PackUpdatePanel, { key: p.id, pack: p, busy: props.packBusy, onUpdate: props.onOpenPstackUpdate }))
@@ -991,7 +1111,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.smc-root{box-sizing:border-box;width:100%;min-height:100%;overflow:auto;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:13px;line-height:1.5;font-family:var(--dsw-font-family,inherit)}
+.smc-root{box-sizing:border-box;width:100%;height:100%;max-height:calc(100vh - 44px);overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:13px;line-height:1.5;font-family:var(--dsw-font-family,inherit)}
 .smc-root *{box-sizing:border-box}
 .smc-header{position:sticky;top:0;z-index:20;min-height:56px;padding:10px 16px 8px;background:var(--dsw-alias-bg-base);border-bottom:1px solid var(--dsw-alias-border-l1)}
 .smc-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
@@ -1007,6 +1127,16 @@ window.__ModuleLoader__.load({
 .smc-kpi{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px}
 .smc-kpi-value{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
 .smc-kpi-label{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.smc-kpi--scan{display:flex;flex-direction:column;gap:4px}
+.smc-kpi--action{display:flex;flex-direction:column;gap:4px}
+.smc-kpi--action .smc-btn--mini{margin-top:2px}
+.smc-btn--mini{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;gap:4px;height:22px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1;text-align:center;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.smc-btn--mini:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.smc-btn--mini:disabled{opacity:.5;cursor:default}
+.smc-btn--mini:focus-visible{outline:1px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.smc-pager{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);margin:8px 10px}
+.smc-pager--top{margin:0 10px 8px}
+.smc-pager-info{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .smc-pack-panel{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .smc-pack-main{display:flex;flex-direction:column;gap:3px;min-width:0}
 .smc-pack-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -1016,6 +1146,8 @@ window.__ModuleLoader__.load({
 .smc-pack-status{font-size:12px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 .smc-pack-status--warn{color:var(--dsw-alias-state-warn-primary)}
 .smc-pack-btn{flex:0 0 auto;white-space:nowrap}
+.smc-pack-version-check{font-size:11px;color:var(--dsw-alias-label-secondary);margin-top:2px}
+.smc-pack-version-check--new{color:var(--dsw-alias-brand-primary);font-weight:600}
 .smc-body{display:grid;grid-template-columns:240px minmax(0,1fr);gap:12px;align-items:start}
 .smc-rail{position:sticky;top:76px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
 .smc-rail-title{font-size:12px;font-weight:650;color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em}
@@ -1026,7 +1158,7 @@ window.__ModuleLoader__.load({
 .smc-select{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:6px;padding:4px 6px;font:inherit;max-width:100%}
 .smc-select:disabled{opacity:.56;cursor:not-allowed}
 .smc-rail-stats{font-size:12px;color:var(--dsw-alias-label-secondary);padding-top:6px}
-.smc-rail-cats{border-top:1px solid var(--dsw-alias-border-l1);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:1px}
+.smc-rail-cats{border-top:1px solid var(--dsw-alias-border-l1);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:1px;max-height:calc((100vh - 500px) * 0.8);overflow-y:auto;overscroll-behavior:contain}
 .smc-rail-cat{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;min-height:28px;padding:3px 8px;border:1px solid transparent;border-radius:6px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary);text-decoration:none;cursor:pointer;min-width:0}
 .smc-rail-cat:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .smc-rail-cat--active{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);font-weight:600}
@@ -1046,9 +1178,16 @@ window.__ModuleLoader__.load({
 .smc-seg-btn--active{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:650;box-shadow:0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent)}
 .smc-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .smc-index-hint{font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.45}
-.smc-content{min-width:0;display:flex;flex-direction:column;gap:12px}
+.smc-content{min-width:0;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 196px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:4px 8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);margin-bottom:10px}
+.smc-content>*{flex:0 0 auto;min-height:0}
+.smc-content>.smc-group{width:100%;min-width:0}
+.smc-group-head{min-width:0}
+.smc-group-name{overflow-wrap:normal;white-space:nowrap}
+.smc-group-head .smc-group-name,.smc-source-child-name,.smc-source-grand-name{flex:0 0 auto;white-space:nowrap}
+.smc-source-child-title,.smc-source-grand-title{min-width:0}
+.smc-group-hint,.smc-source-child-hint,.smc-source-grand-hint{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .smc-group{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;scroll-margin-top:76px}
-.smc-group-head{display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:38px;flex-wrap:wrap;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+.smc-group-head{display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:38px;flex-wrap:wrap;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
 .smc-group-hint{font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}
 .smc-caret{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:14px;cursor:pointer;width:22px;height:22px;border-radius:4px;line-height:1}
 .smc-caret:hover{background:var(--dsw-alias-bg-layer-1)}
@@ -1144,7 +1283,8 @@ window.__ModuleLoader__.load({
 .smc-drawer{width:min(600px,94vw);height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-overlay);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:0 0 18px color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent)}
 .smc-drawer-head{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .smc-drawer-title{font-size:17px;margin:0;overflow-wrap:anywhere}
-.smc-drawer-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 24px;overflow:auto;min-height:0}
+.smc-drawer-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 24px;overflow-y:auto;overscroll-behavior:contain;min-height:0}
+.smc-drawer-body:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
 .smc-detail-attrs{font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:8px;padding:10px 12px;line-height:1.55}
 .smc-invocation-panel{border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:8px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;display:flex;flex-direction:column;gap:5px}
 .smc-quick-read{border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:8px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -1183,7 +1323,6 @@ window.__ModuleLoader__.load({
 .smc-market-row:last-child{border-bottom:0}
 .smc-market-text{flex:1;min-width:0;display:flex;flex-direction:column}
 .smc-market-desc{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.smc-pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:10px}
 .smc-admin{padding:12px 16px 24px}
 .smc-admin-intro{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
 .smc-admin-scroll{overflow-x:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
@@ -1296,9 +1435,7 @@ window.__ModuleLoader__.load({
               h('h1', { className: 'smc-title' }, '技能中心'),
               h('div', { className: 'smc-sub' }, '已发现 ' + data.total + ' 个技能 · ' + data.categories.length + ' 个分类 · 更新 ' + fmtTime(data.generatedAt) + (error ? ' · ' + error : ''))
             ),
-            h('div', { className: 'smc-actions' },
-              h('button', { type: 'button', className: 'smc-btn', onClick: () => reload(true) }, '刷新')
-            )
+            h('div', { className: 'smc-actions' })
           ),
           h('div', { className: 'smc-tabs', role: 'tablist' },
             ['overview', 'market', 'categories'].map((t) => h('button', {
@@ -1310,7 +1447,7 @@ window.__ModuleLoader__.load({
         ),
         tab === 'overview' ? h(OverviewTab, {
           data, busyName, masterBusy, packs: data.packs || [], packBusy, onOpenPstackUpdate,
-          onOpen: setDetailName, onToggleModel, onMaster,
+          onOpen: setDetailName, onToggleModel, onMaster, say, onReload: () => reload(true),
         }) : null,
         tab === 'market' ? h(MarketTab, { say, reload }) : null,
         tab === 'categories' ? h(CategoryAdminTab, { data, reload }) : null,

@@ -1,5 +1,51 @@
 # Changelog
 
+## 2.0.0 — 布局与负载重整
+
+**固定视口**
+- 技能中心整页固定：标题、四张统计卡、技能包面板、左侧筛选都不参与滚动，只有右侧技能列表滚动，且滚轮不向宿主页面传导。
+- 列表高度按列表顶端到窗口底边的实测距离计算，窗口缩放时重算，最后一张卡与容器下边框都不会被窗口裁掉。
+
+**分类与分页**
+- 移除了全部折叠交互：分类行是纯标题，不带箭头、不带折叠状态，所有技能卡片始终可见。
+- 按二级分类分页：每个来源一次只展示一个二级分类，配「上一页 / 第 n / m 页 · 分类名 · 数量 / 下一页」；二级分类内卡片超过 12 个时再按页切分。
+- 点击左侧分类只滚动右侧列表并筛选，页面本身不动。
+
+**来源**
+- 取消「手动安装」一级来源，来源固定为官方宿主 / 第三方插件 / open-pstack 技能包 / 本地其他来源；历史数据里的 `other` 标记自动并入本地其他来源。
+
+**扫描与联网全部改为手动**
+- 删除前端每 3 秒的快照轮询与窗口聚焦重载；删除后端每 1.5 秒的技能目录签名轮询。
+- provider 改为返回缓存扫描结果；目录只在插件冷启动与点「重新扫描」时读取。
+- 快照按「修订号 + 技能名单 + state 指纹 + 分类覆盖指纹」缓存；手动扫描仅在确有新增或删除时提升修订号并重建。
+- 每张卡片只做一次 `statSync`（原为两次）。
+- 技能包版本号后新增「检查更新」：点击才联网查 npm 的 `dist-tags.latest`，结果与新版本提示写在同一面板内；不点不发请求。
+
+**按钮与边框**
+- 「刷新」移入技能总数卡片，「重新扫描」留在新发现卡片；两者与「检查更新」统一为 22px 高细边框小按钮，文字居中。
+- 列表容器与分页条使用统一的 1px 边框与 8px 圆角，滚动时顶部与底部边线保持一致。
+
+## 1.1.5（未发布）
+
+- Removed the retired 「手动安装」 source level; any legacy member now shows under 本地其他来源.
+- Skill roots are no longer polled every 1.5s. A 「重新扫描」 button on the 新发现 card re-reads the directories on demand.
+
+## 1.1.4
+
+- Skill Center is now a fixed viewport: title, KPIs, package card and filters stay put; only the right-hand skill list scrolls and its wheel does not chain to the host page.
+- Category rows stay fully expanded and carry no fold/caret control, so every skill card is always visible.
+- Opening a detail drawer keeps the background page in place; only the original detail body scrolls.
+
+## 1.1.3
+
+- Every category link in the left source rail (not just Base Principles and Workflows) now folds or expands its direct children through its enlarged arrow; the label still filters and the right-hand cards remain fully visible.
+- The category portion of the left rail has a fixed available height and its own scroll, with wheel chaining blocked at boundaries. Content above the category list stays outside its scroll pane.
+- Opening a detail drawer no longer scrolls the background page. Only the ordinary detail body scrolls; its original content and drawer actions are preserved.
+
+## 1.1.2
+
+- Only「基础原则」and「工作流」in the left source hierarchy fold, using their own enlarged, brighter `›` as the click target for their third-level links. Their names still filter, keep alignment with the ordinary second-level text start, and remain in place on fold/expand. Counts stay right aligned. Other categories, the full right-hand content and the drawer are unchanged.
+
 ## 1.1.1
 
 - Open-pstack folding is now at the middle groups only: click the entire「基础原则」or「工作流」row heading to independently collapse/expand all its third-level categories and skills. Removed the prior third-level caret and fold state; group switches and nested controls do not trigger folding.
