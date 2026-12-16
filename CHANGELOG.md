@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1 — 收尾整理
+
+- 删除已移除折叠功能遗留的无用样式（`.smc-caret`、`.smc-fold-label`、`.smc-source-child-head--foldable` 等 9 行），减少样式表噪音。
+- 四张统计卡统一由同一组件渲染：左侧竖排「数字 + 标签」，操作按钮靠右，修复第四张「新发现」排版与其余三张不一致的问题。
+- 移除从未发布的 1.1.5 段落，避免版本记录与实际发布不一致；README 的变更指引指向 2.0.0。
+- 统计卡高度压到 52px，按钮放大到 26px 高并在行内垂直居中。
+
 ## 2.0.0 — 布局与负载重整
 
 **固定视口**
@@ -24,11 +31,6 @@
 **按钮与边框**
 - 「刷新」移入技能总数卡片，「重新扫描」留在新发现卡片；两者与「检查更新」统一为 22px 高细边框小按钮，文字居中。
 - 列表容器与分页条使用统一的 1px 边框与 8px 圆角，滚动时顶部与底部边线保持一致。
-
-## 1.1.5（未发布）
-
-- Removed the retired 「手动安装」 source level; any legacy member now shows under 本地其他来源.
-- Skill roots are no longer polled every 1.5s. A 「重新扫描」 button on the 新发现 card re-reads the directories on demand.
 
 ## 1.1.4
 

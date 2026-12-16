@@ -185,9 +185,10 @@ window.__ModuleLoader__.load({
 
     function Kpi(props) {
       return h('div', { className: 'smc-kpi' + (props.children ? ' smc-kpi--action' : '') },
-        h('div', { className: 'smc-kpi-value' }, String(props.value)),
-        h('div', { className: 'smc-kpi-label' }, props.label),
-        props.children || null)
+        h('div', { className: 'smc-kpi-main' },
+          h('div', { className: 'smc-kpi-value' }, String(props.value)),
+          h('div', { className: 'smc-kpi-label' }, props.label)),
+        props.children ? h('div', { className: 'smc-kpi-side' }, props.children) : null)
     }
 
     const CATEGORY_VISUAL = {
@@ -920,15 +921,12 @@ window.__ModuleLoader__.load({
             }, '刷新')),
           h(Kpi, { value: onCount, label: '模型可调用' }),
           h(Kpi, { value: offCount, label: '模型不可调用' }),
-          h('div', { className: 'smc-kpi smc-kpi--scan' },
-            h('div', { className: 'smc-kpi-value' }, String(d.newCount)),
-            h('div', { className: 'smc-kpi-label' }, '新发现'),
+          h(Kpi, { value: d.newCount, label: '新发现' },
             h('button', {
               type: 'button', className: 'smc-btn smc-btn--mini', disabled: scanBusy,
               title: '重新读取技能目录，检查是否有新安装的技能',
               onClick: onScan,
-            }, scanBusy ? '扫描中…' : '重新扫描')
-          )
+            }, scanBusy ? '扫描中…' : '重新扫描'))
         ),
         props.packs && props.packs.length
           ? props.packs.map((p) => h(PackUpdatePanel, { key: p.id, pack: p, busy: props.packBusy, onUpdate: props.onOpenPstackUpdate }))
@@ -1123,14 +1121,13 @@ window.__ModuleLoader__.load({
 .smc-tab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .smc-tab--active{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}
 .smc-overview{padding:12px 16px 24px}
-.smc-kpis{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px;margin:8px 0 12px}
-.smc-kpi{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px}
-.smc-kpi-value{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
-.smc-kpi-label{font-size:12px;color:var(--dsw-alias-label-secondary)}
-.smc-kpi--scan{display:flex;flex-direction:column;gap:4px}
-.smc-kpi--action{display:flex;flex-direction:column;gap:4px}
-.smc-kpi--action .smc-btn--mini{margin-top:2px}
-.smc-btn--mini{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;gap:4px;height:22px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1;text-align:center;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.smc-kpis{display:grid;grid-template-columns:repeat(4,minmax(140px,1fr));gap:8px;margin:6px 0 10px}
+.smc-kpi{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;min-height:52px;box-sizing:border-box}
+.smc-kpi-main{display:flex;flex-direction:column;gap:1px;min-width:0}
+.smc-kpi-value{font-size:18px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}
+.smc-kpi-label{font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.3}
+
+.smc-btn--mini{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;gap:4px;height:26px;padding:0 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:1;text-align:center;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
 .smc-btn--mini:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .smc-btn--mini:disabled{opacity:.5;cursor:default}
 .smc-btn--mini:focus-visible{outline:1px solid var(--dsw-alias-brand-primary);outline-offset:1px}
@@ -1189,8 +1186,6 @@ window.__ModuleLoader__.load({
 .smc-group{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;scroll-margin-top:76px}
 .smc-group-head{display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:38px;flex-wrap:wrap;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
 .smc-group-hint{font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}
-.smc-caret{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:14px;cursor:pointer;width:22px;height:22px;border-radius:4px;line-height:1}
-.smc-caret:hover{background:var(--dsw-alias-bg-layer-1)}
 .smc-group-name{font-size:14px;margin:0;font-weight:650}
 .smc-count{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .smc-group-master{margin-left:auto;display:flex;align-items:center;gap:6px}
@@ -1200,13 +1195,6 @@ window.__ModuleLoader__.load({
 .smc-source-children{display:flex;flex-direction:column;gap:10px;padding:10px}
 .smc-source-child{padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .smc-source-child-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;padding:0 2px}
-.smc-source-child-head--foldable{cursor:pointer;border-radius:6px}
-.smc-source-child-head--foldable:hover{background:var(--dsw-alias-bg-layer-2)}
-.smc-source-child-head--foldable .smc-fold-label{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;padding:4px 6px;cursor:pointer}
-.smc-source-child-head--foldable .smc-fold-label:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.smc-fold-label .smc-source-child-name{font-weight:650;white-space:nowrap}
-.smc-fold-label .smc-source-child-hint{white-space:normal}
-.smc-source-child-head--foldable .smc-group-master{cursor:default}
 .smc-source-child-title{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1}
 .smc-source-child-name{font-size:13px;margin:0;font-weight:650}
 .smc-source-child-hint{font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
