@@ -7,7 +7,7 @@ const home = os.homedir()
 const harnessHome = process.env.DSH_HOME && String(process.env.DSH_HOME).trim() !== ''
   ? process.env.DSH_HOME
   : path.join(home, '.dsh')
-const dataDir = path.join(harnessHome, 'skill-management-center')
+const dataDir = path.join(harnessHome, 'skill-center')
 const store = createPackStore(dataDir)
 const command = process.argv[2] || 'status'
 

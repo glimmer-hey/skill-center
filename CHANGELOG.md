@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Management now opens on source hierarchy by default. Renamed `外部来源` → `本地其他来源` and `其他` → `手动安装` (internal IDs remain compatible).
+- Group switches summarize the whole group's real model invocation state, including read-only members. Explicit `all-on`, `all-off`, `mixed`, `read-only`, and empty states are exposed by the API and in the UI. Mixed uses a neutral indeterminate switch plus a visible label.
+- Read-only group and skill switches remain visible with their real state, disabled and grey. Unknown source controls never write. Read-only details also disable destructive or classification controls.
+- Third-level source categories collapse independently with proper `aria-expanded`/`aria-controls`.
+- Simplified category summary counting and source-group creation; fixed dropped post-write refreshes and poll races; cleared toast timers and unused CSS; fixed updater CLI's stale data directory.
+- Added source-range and tri-state regression tests; removed the unused committed root release archive and local editor debris; restored upstream MIT license texts, full NOTICE, and per-skill attribution. Added update guide.
+
 ## 1.0.1
 
 - Fixed the sidebar「技能中心」button selecting no page: the sidebar entry ID and the main slot key had diverged during the rename. Both now use `skill-center`.

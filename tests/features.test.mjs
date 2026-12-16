@@ -9,7 +9,7 @@ import { createStateStore, reconcileSkills, STATE_VERSION } from '../lib/state.j
 import { moveSkillToTrash, SkillTrashError } from '../lib/trash.js'
 import { createRoutes, ROUTE_PREFIX } from '../lib/routes.js'
 import { readInvocationFlags } from '../lib/frontmatter.js'
-import { provenanceOf, sceneCategoryFor, sourceGroupFor, buildSourceIndex } from '../lib/categories.js'
+import { provenanceOf, sceneCategoryFor, sourceGroupFor, buildSourceIndex, switchSummary, SOURCE_LEVEL1 } from '../lib/categories.js'
 import vm from 'node:vm'
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'smc-feature-')) }
@@ -181,10 +181,10 @@ test('provenance, functional categories and two-level source index stay independ
   const principle = sourceGroupFor({ name: 'principle-attack-the-premise', source: 'user-agents' }, { inSkillPack: true })
   assert.equal(principle.level2Name, '基础原则')
   const other = sourceGroupFor({ name: 'autoglm-browser-agent', source: 'user-agents' })
-  assert.equal(other.level1Name, '外部来源')
+  assert.equal(other.level1Name, '本地其他来源')
   assert.equal(other.level2Name, '浏览器自动化')
   const otherUnknown = sourceGroupFor({ name: 'alpha', source: 'user-agents', description: '普通说明' })
-  assert.equal(otherUnknown.level1Name, '外部来源')
+  assert.equal(otherUnknown.level1Name, '本地其他来源')
 
   const cards = [
     { sourceGroup: official, modelInvocable: true, categoryId: 'office-docs' },
@@ -194,7 +194,7 @@ test('provenance, functional categories and two-level source index stay independ
     { sourceGroup: other, modelInvocable: false, categoryId: 'tools-automation' },
   ]
   const index = buildSourceIndex(cards)
-  assert.deepEqual(index.map((n) => n.name), ['官方宿主', '第三方插件', 'open-pstack 技能包', '外部来源', '其他'])
+  assert.deepEqual(index.map((n) => n.name), ['官方宿主', '第三方插件', 'open-pstack 技能包', '本地其他来源', '手动安装'])
   const packNode = index.find((n) => n.name === 'open-pstack 技能包')
   assert.deepEqual(packNode.children.map((c) => c.name), ['基础原则', '工作流'])
   const principleNode = packNode.children.find((c) => c.name === '基础原则')
@@ -238,4 +238,41 @@ test('sidebar entry id and main panel key stay identical for the real client bun
   assert.ok(main, 'main page must be registered')
   assert.equal(list.id, main.key)
   assert.equal(list.label(), '技能中心')
+})
+
+
+test('source group summary uses every actual invocation state, not only writable or filtered members', () => {
+  assert.equal(SOURCE_LEVEL1.length, 5)
+  assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'external').name, '本地其他来源')
+  assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'other').name, '手动安装')
+  const official = [
+    { modelInvocable: true, writable: false, sourceGroup: { level1Id: 'official-host', level1Key: 'official-host', leafKey: 'official-host--office', level2Id: 'office', level2Name: '办公文档', level2Hint: '' } },
+  ]
+  const group = buildSourceIndex(official).find((n) => n.id === 'official-host')
+  assert.equal(group.state, 'read-only')
+  assert.equal(group.onCount, 1)
+  assert.equal(group.offCount, 0)
+  assert.equal(group.writableCount, 0)
+  assert.equal(group.mixed, false)
+  const thirdParty = [
+    { modelInvocable: true, writable: false, sourceGroup: { level1Id: 'third-party-plugin', level1Key: 'third-party-plugin', leafKey: 'third-party-plugin--a', level2Id: 'a', level2Name: 'A', level2Hint: '' } },
+    { modelInvocable: false, writable: false, sourceGroup: { level1Id: 'third-party-plugin', level1Key: 'third-party-plugin', leafKey: 'third-party-plugin--a', level2Id: 'a', level2Name: 'A', level2Hint: '' } },
+  ]
+  assert.deepEqual(switchSummary(thirdParty), { count: 2, onCount: 1, offCount: 1, writableCount: 0, mixed: false, state: 'read-only' })
+  const siblings = [
+    ...official,
+    { modelInvocable: true, writable: true, sourceGroup: { level1Id: 'external', level1Key: 'external', leafKey: 'external--x', level2Id: 'x', level2Name: 'X', level2Hint: '' } },
+    { modelInvocable: false, writable: true, sourceGroup: { level1Id: 'external', level1Key: 'external', leafKey: 'external--x', level2Id: 'x', level2Name: 'X', level2Hint: '' } },
+    { modelInvocable: true, writable: true, sourceGroup: { level1Id: 'external', level1Key: 'external', leafKey: 'external--x', level2Id: 'x', level2Name: 'X', level2Hint: '' } },
+  ]
+  const ext = buildSourceIndex(siblings).find((n) => n.id === 'external')
+  assert.equal(ext.state, 'mixed')
+  assert.equal(ext.count, 3)
+  assert.equal(ext.onCount, 2)
+  assert.equal(ext.offCount, 1)
+  assert.equal(ext.writableCount, 3)
+  assert.equal(ext.mixed, true)
+  const none = buildSourceIndex([]).find((n) => n.id === 'other')
+  assert.equal(none.state, 'empty')
+  assert.equal(none.count, 0)
 })

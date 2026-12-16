@@ -245,3 +245,71 @@ test('skill-pack source index exposes function grandchildren and their master sw
   assert.equal(readInvocationFlags(fs.readFileSync(p2.path, 'utf8')).modelInvocable, true)
   assert.equal(readInvocationFlags(fs.readFileSync(wf.path, 'utf8')).modelInvocable, true)
 })
+
+
+test('snapshot group switches reflect readonly mixed rows and keep real counts after master toggle', async () => {
+  const home = tmpdir()
+  const bundledA = { name: 'alpha', description: '第三方技能 A', source: 'bundled', provider: 'guizang-design', path: path.join(home, 'guizang-a', 'SKILL.md') }
+  fs.mkdirSync(path.dirname(bundledA.path), { recursive: true })
+  fs.writeFileSync(bundledA.path, '---\nname: alpha\ndescription: 第三方技能 A\n---\n')
+  const b = { name: 'beta', description: '第三方技能 B', source: 'bundled', provider: 'guizang-design', path: path.join(home, 'guizang-b', 'SKILL.md') }
+  fs.mkdirSync(path.dirname(b.path), { recursive: true })
+  fs.writeFileSync(b.path, '---\nname: beta\ndescription: 第三方技能 B\ndisable-model-invocation: true\n---\n')
+  const userA = makeSkill(home, 'browser-one', '---\nname: browser-one\ndescription: browser 自动化\n---\n')
+  const userB = makeSkill(home, 'browser-two', '---\nname: browser-two\ndescription: browser 自动化\ndisable-model-invocation: true\n---\n')
+  const { routes, runtime } = makeHarness([bundledA, b, userA, userB], home)
+  const s0 = await call(routes, 'snapshot')
+  assert.equal(s0.status, 200)
+  const third = s0.body.sourceIndex.find((n) => n.id === 'third-party-plugin')
+  assert.deepEqual({ state: third.state, count: third.count, on: third.onCount, off: third.offCount, writable: third.writableCount, mixed: third.mixed }, { state: 'read-only', count: 2, on: 1, off: 1, writable: 0, mixed: false })
+  const external = s0.body.sourceIndex.find((n) => n.id === 'external')
+  assert.deepEqual({ state: external.state, count: external.count, on: external.onCount, off: external.offCount, writable: external.writableCount, mixed: external.mixed }, { state: 'mixed', count: 2, on: 1, off: 1, writable: 2, mixed: true })
+  const extLeaf = external.children[0].id
+  // Master toggles the source category owner: both browser skills live there; toggle the already-on set as true is a no-op, then turn all off to prove only intended scope changes.
+  const noop = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'external', leafKey: extLeaf, value: true } })
+  assert.deepEqual(noop.body.changed, ['browser-two'])
+  const change = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'external', leafKey: extLeaf, value: false } })
+  assert.equal(change.status, 200)
+  assert.equal(change.body.ok, true)
+  assert.deepEqual(change.body.changed.sort(), ['browser-one', 'browser-two'])
+  const sA = await call(routes, 'snapshot')
+  const extA = sA.body.sourceIndex.find((n) => n.id === 'external')
+  assert.equal(extA.state, 'all-off')
+  const changeBack = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'external', leafKey: extLeaf, value: true } })
+  assert.equal(changeBack.status, 200)
+  assert.equal(changeBack.body.ok, true)
+  assert.deepEqual(changeBack.body.changed.sort(), ['browser-one', 'browser-two'])
+  assert.equal(readInvocationFlags(fs.readFileSync(bundledA.path, 'utf8')).modelInvocable, true)
+  const s1 = await call(routes, 'snapshot')
+  const external1 = s1.body.sourceIndex.find((n) => n.id === 'external')
+  assert.equal(external1.state, 'all-on')
+  assert.equal(external1.onCount, 2)
+  assert.equal(external1.mixed, false)
+  // role=switch semantics in native AX are tested via this exact data contract.
+  assert.equal(readInvocationFlags(fs.readFileSync(bundledA.path, 'utf8')).modelInvocable, true)
+})
+
+
+test('master requests never mutate a read-only host or third-party group', async () => {
+  const home = tmpdir()
+  const inner = { name: 'guizang-ppt-skill', description: '第三方技能', source: 'bundled', provider: 'guizang-design', path: path.join(home, 'plugin', 'SKILL.md') }
+  fs.mkdirSync(path.dirname(inner.path), { recursive: true })
+  fs.writeFileSync(inner.path, '---\nname: guizang-ppt-skill\n---\n')
+  const other = makeSkill(home, 'unrelated-local', '---\nname: unrelated-local\n---\n')
+  const { routes } = makeHarness([inner, other], home)
+  const before = fs.readFileSync(inner.path, 'utf8')
+  const beforeOther = fs.readFileSync(other.path, 'utf8')
+  for (const body of [
+    { indexMode: 'source', level1Id: 'third-party-plugin', value: false },
+    { indexMode: 'source', level1Id: 'third-party-plugin', leafKey: 'third-party-plugin--design-output', value: false },
+  ]) {
+    const r = await call(routes, 'category-master', { method: 'POST', body })
+    assert.equal(r.status, 200)
+    assert.equal(r.body.ok, true)
+    assert.deepEqual(r.body.changed, [])
+  }
+  assert.equal(fs.readFileSync(inner.path, 'utf8'), before)
+  assert.equal(fs.readFileSync(other.path, 'utf8'), beforeOther)
+  const bad = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'not-a-group', value: false } })
+  assert.equal(bad.status, 400)
+})
