@@ -40,9 +40,10 @@ window.__ModuleLoader__.load({
         body: typeof target === 'string' ? { categoryId: target, value } : { ...target, value },
       }),
       marketStatus: () => apiCall('market-status'),
-      marketSync: () => apiCall('market-sync', { method: 'POST', body: {} }),
-      marketList: (query, page, size) => apiCall('market-list', { params: { query: query || '', page: String(page || 1), size: String(size || 30) } }),
-      marketInstall: (name) => apiCall('market-install', { method: 'POST', body: { name } }),
+      marketSync: (source) => apiCall('market-sync', { method: 'POST', body: { source } }),
+      marketList: (source, query, page, size) => apiCall('market-list', { params: { source: source || '', query: query || '', page: String(page || 1), size: String(size || 30) } }),
+      marketInstall: (name, source) => apiCall('market-install', { method: 'POST', body: { name, source } }),
+      marketClear: (source) => apiCall('market-clear', { method: 'POST', body: { source } }),
       deleteSkill: (name) => apiCall('delete-skill', { method: 'POST', body: { name } }),
       openPstackUpdate: () => apiCall('openpstack-update', { method: 'POST', body: {} }),
       rescan: () => apiCall('rescan', { method: 'POST', body: {} }),
@@ -992,50 +993,134 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const MARKET_DISCLAIMER = '第三方仓库由各自作者维护。本插件只做克隆缓存与文件复制，不审核技能内容、不执行其中的脚本，也不对其质量、许可与安全性负责；安装前请自行确认来源与许可。'
+
     function MarketTab(props) {
       const [status, setStatus] = useState(null)
+      const [activeId, setActiveId] = useState('')
       const [query, setQuery] = useState('')
       const [page, setPage] = useState(1)
       const [list, setList] = useState({ total: 0, items: [], page: 1, size: 30 })
-      const [busy, setBusy] = useState(false)
-      const [loading, setLoading] = useState(true)
+      const [busy, setBusy] = useState('')
+      const [loading, setLoading] = useState(false)
       const [error, setError] = useState('')
       const [installBusy, setInstallBusy] = useState('')
+      const [clearBusy, setClearBusy] = useState('')
 
-      const refreshStatus = useCallback(() => api.marketStatus().then(setStatus).catch(() => {}), [])
-      const loadList = useCallback((q, p) => {
+      const sources = (status && status.sources) || []
+      const active = sources.find((x) => x.id === activeId) || sources[0] || null
+
+      const refreshStatus = useCallback(async () => {
+        try {
+          const r = await api.marketStatus()
+          setStatus(r)
+          setActiveId((prev) => prev || (r.sources && r.sources[0] ? r.sources[0].id : ''))
+          return r
+        } catch { return null }
+      }, [])
+      const loadList = useCallback((sourceId, q, p) => {
+        if (!sourceId) return
         setLoading(true)
-        api.marketList(q, p, 30).then((r) => { setList(r); setError('') }).catch((e) => setError(e.message)).finally(() => setLoading(false))
+        api.marketList(sourceId, q, p, 30).then((r) => { setList(r); setError('') }).catch((e) => setError(e.message)).finally(() => setLoading(false))
       }, [])
 
-      useEffect(() => { refreshStatus(); loadList('', 1) }, [refreshStatus, loadList])
-      useEffect(() => { const t = setTimeout(() => { setPage(1); loadList(query, 1) }, 250); return () => clearTimeout(t) }, [query, loadList])
+      useEffect(() => { refreshStatus() }, [refreshStatus])
+      useEffect(() => { setPage(1); loadList(active ? active.id : '', query, 1) }, [active && active.id, query, loadList])
 
       const doSync = async () => {
-        setBusy(true); setError('')
-        try { const r = await api.marketSync(); if (!r.ok) setError(r.error || '同步失败'); await refreshStatus(); loadList(query, 1); if (r.ok) props.say('市场已同步：' + r.count + ' 个技能', 'ok') }
-        catch (e) { setError(e.message) } finally { setBusy(false) }
+        if (!active) return
+        setBusy(active.id); setError('')
+        try {
+          const r = await api.marketSync(active.id)
+          if (!r.ok) setError(r.error || '同步失败')
+          await refreshStatus()
+          loadList(active.id, query, 1)
+          if (r.ok) props.say(active.name + ' 已同步：' + r.count + ' 个技能', 'ok')
+        } catch (e) { setError(e.message) } finally { setBusy('') }
+      }
+      const confirmClear = async (src) => {
+        const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+          ? window.confirm('删除「' + src.name + '」已下载到本地的缓存与索引？\n已安装到技能库的技能不受影响，之后可再次同步。')
+          : true
+        if (!ok) return
+        setClearBusy(src.id); setError('')
+        try {
+          const r = await api.marketClear(src.id)
+          if (!r.ok) setError(r.error || '清理失败')
+          else props.say(src.name + ' 本地缓存已清除（移入废纸篓）', 'ok')
+          await refreshStatus()
+          loadList(src.id, '', 1)
+        } catch (e) { setError(e.message) } finally { setClearBusy('') }
       }
       const doInstall = async (name) => {
+        if (!active) return
         setInstallBusy(name); setError('')
         try {
-          const r = await api.marketInstall(name)
-          if (r.ok) { props.say('已安装 ' + name + ' 到用户技能库', 'ok'); props.reload && await props.reload(true); loadList(query, page) }
+          const r = await api.marketInstall(name, active.id)
+          if (r.ok) { props.say('已安装 ' + name + ' 到用户技能库', 'ok'); props.reload && await props.reload(true); loadList(active.id, query, page) }
           else setError(r.message || (r.code === 'EXISTS' ? '同名技能已存在' : '安装失败'))
         } catch (e) { setError(e.message) } finally { setInstallBusy('') }
       }
+
+      const pages = Math.max(1, Math.ceil(list.total / (list.size || 30)))
 
       return h('div', { className: 'smc-market' },
         h('div', { className: 'smc-market-head' },
           h('div', null,
             h('h2', { className: 'smc-section-title' }, '技能市场'),
-            h('p', { className: 'smc-muted' }, '来源：' + (status ? status.repo : 'ntd-resource') + ' · ' + (status ? status.count : 0) + ' 条 · 上次同步 ' + (status && status.lastSyncAt ? fmtTime(status.lastSyncAt) : '从未')),
-          ),
-          h('button', { type: 'button', className: 'smc-btn smc-btn--primary', disabled: busy, onClick: doSync }, busy ? '同步中…' : '同步市场')
+            h('p', { className: 'smc-market-lead' }, '四个来源共用一个入口，各自独立同步；安装只复制文件，不执行其中的任何内容。')
+          )
         ),
-        status && status.lastError ? h('div', { className: 'smc-banner smc-banner--warn' }, '上次同步失败：' + status.lastError) : null,
+        h('div', { className: 'smc-market-sources', role: 'tablist', 'aria-label': '市场来源' },
+          sources.map((src) => h('button', {
+            key: src.id, type: 'button', role: 'tab', 'aria-selected': active && active.id === src.id,
+            className: 'smc-market-source' + (active && active.id === src.id ? ' smc-market-source--active' : ''),
+            onClick: () => { setActiveId(src.id); setQuery(''); setPage(1) },
+          },
+            h('span', { className: 'smc-market-source-name' }, src.name),
+            h('span', { className: 'smc-market-source-count' }, src.synced ? src.count + ' 条' : '未同步')
+          ))
+        ),
+        h('p', { className: 'smc-market-disclaimer' }, '免责说明：' + MARKET_DISCLAIMER),
+        active
+          ? h('div', { className: 'smc-market-fit' },
+            h('div', { className: 'smc-market-fit-line' },
+              h('span', { className: 'smc-market-fit-key' }, '来源'),
+              h('span', { className: 'smc-market-fit-value' }, active.repo + ' · ' + active.branch)
+            ),
+            h('div', { className: 'smc-market-fit-line' },
+              h('span', { className: 'smc-market-fit-key' }, '许可'),
+              h('span', { className: 'smc-market-fit-value' }, active.license)
+            ),
+            h('div', { className: 'smc-market-fit-line smc-market-fit-line--key' },
+              h('span', { className: 'smc-market-fit-key' }, '适配度'),
+              h('span', { className: 'smc-market-fit-value' }, active.fit)
+            ),
+            h('div', { className: 'smc-market-fit-line' },
+              h('span', { className: 'smc-market-fit-key' }, '免责'),
+              h('span', { className: 'smc-market-fit-value smc-market-fit-value--muted' }, '该仓库内容由其作者独立维护，本插件仅作克隆与复制，不担保可用性与合规性。')
+            ),
+            h('div', { className: 'smc-market-fit-line' },
+              h('span', { className: 'smc-market-fit-key' }, '规模'),
+              h('span', { className: 'smc-market-fit-value' }, (active.estSkills || '未知') + ' 技能 · 同步后' + (active.estSize || '未知'))
+            ),
+            h('div', { className: 'smc-market-fit-line' },
+              h('span', { className: 'smc-market-fit-key' }, '上次同步'),
+              h('span', { className: 'smc-market-fit-value' }, active.lastSyncAt ? fmtTime(active.lastSyncAt) : '从未')
+            ),
+            h('div', { className: 'smc-market-actions' },
+              h('button', { type: 'button', className: 'smc-btn smc-btn--primary', disabled: !!busy, onClick: doSync },
+                busy === active.id ? '同步中…' : '同步这个来源'),
+              h('button', {
+                type: 'button', className: 'smc-btn', disabled: !!busy || !active.synced,
+                title: '删除这个来源已下载到本地的仓库缓存与索引，已安装到技能库的技能不受影响',
+                onClick: () => confirmClear(active),
+              }, clearBusy === active.id ? '清理中…' : '清除本地缓存'))
+          )
+          : null,
+        active && active.lastError ? h('div', { className: 'smc-banner smc-banner--warn' }, '上次同步失败：' + active.lastError) : null,
         error ? h('div', { className: 'smc-banner smc-banner--warn' }, error) : null,
-        !status || !status.synced ? h('div', { className: 'smc-empty' }, '市场索引还没同步。点「同步市场」拉取 ntd-resource 的 skills 子树（约数千条）。') : null,
+        active && !active.synced ? h('div', { className: 'smc-empty' }, '这个来源还没同步过。点「同步这个来源」按需拉取它的 skills 子树。') : null,
         h('div', { className: 'smc-market-search' },
           h('input', { className: 'smc-input smc-input--wide', type: 'search', placeholder: '搜索市场技能（名称 / 简介）', value: query, onChange: (e) => setQuery(e.target.value), 'aria-label': '搜索市场技能' }),
           h('span', { className: 'smc-muted' }, '共 ' + list.total + ' 条')
@@ -1045,10 +1130,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'smc-market-text' }, h('strong', null, it.name), h('span', { className: 'smc-market-desc' }, it.description || '（无简介）')),
           h('button', { type: 'button', className: 'smc-btn', disabled: installBusy === it.name, onClick: () => doInstall(it.name) }, installBusy === it.name ? '安装中…' : '安装')
         ))),
-        list.total > list.size ? h('div', { className: 'smc-pager' },
-          h('button', { type: 'button', className: 'smc-btn', disabled: page <= 1, onClick: () => { const p = page - 1; setPage(p); loadList(query, p) } }, '上一页'),
-          h('span', null, page + ' / ' + Math.max(1, Math.ceil(list.total / list.size))),
-          h('button', { type: 'button', className: 'smc-btn', disabled: page * list.size >= list.total, onClick: () => { const p = page + 1; setPage(p); loadList(query, p) } }, '下一页')
+        list.total > (list.size || 30) ? h('div', { className: 'smc-pager' },
+          h('button', { type: 'button', className: 'smc-btn smc-btn--mini', disabled: page <= 1, onClick: () => { const p = page - 1; setPage(p); loadList(active.id, query, p) } }, '上一页'),
+          h('span', { className: 'smc-pager-info' }, '第 ' + page + ' / ' + pages + ' 页'),
+          h('button', { type: 'button', className: 'smc-btn smc-btn--mini', disabled: page >= pages, onClick: () => { const p = page + 1; setPage(p); loadList(active.id, query, p) } }, '下一页')
         ) : null
       )
     }
@@ -1065,7 +1150,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'smc-admin' },
         h('div', { className: 'smc-admin-intro' },
           h('h2', { className: 'smc-section-title' }, '分类管理'),
-          h('p', { className: 'smc-muted' }, '这里管理「功能场景」单层索引：分类是本地元数据，不写 SKILL.md；手动改过的分类不会被自动分类覆盖。另一种「来源层级」索引由来源与技能包规则自动生成：官方宿主 / 第三方插件 / open-pstack 技能包 / 本地其他来源 / 手动安装 → 功能或用途；open-pstack 技能包再分为基础原则、工作流，并在其下按功能场景细分。带「锁定」的是功能场景默认兜底分类。')
+          h('p', { className: 'smc-muted' }, '这里管理「功能场景」单层索引：分类是本地元数据，不写 SKILL.md；手动改过的分类不会被自动分类覆盖。另一种「来源层级」索引由来源与技能包规则自动生成：官方宿主 / 第三方插件 / open-pstack 技能包 / 本地其他来源 → 功能或用途；open-pstack 技能包再分为基础原则、工作流，并在其下按功能场景细分。带「锁定」的是功能场景默认兜底分类。')
         ),
         error ? h('div', { className: 'smc-banner smc-banner--warn' }, error) : null,
         h('div', { className: 'smc-admin-scroll' },
@@ -1306,6 +1391,21 @@ window.__ModuleLoader__.load({
 .smc-market{padding:12px 16px 24px}
 .smc-market-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .smc-market-search{display:flex;gap:8px;align-items:center;margin:8px 0}
+.smc-market-sources{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:4px 0 10px}
+.smc-market-source{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;width:100%;padding:8px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;text-align:left;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.smc-market-source:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.smc-market-source--active{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:600}
+.smc-market-source-name{font-size:12px}
+.smc-market-source-count{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.smc-market-fit{display:flex;flex-direction:column;gap:4px;position:relative;padding:10px 12px;margin-bottom:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.smc-market-fit-line{display:flex;gap:10px;font-size:12px;line-height:1.65}
+.smc-market-fit-key{flex:0 0 auto;width:52px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.smc-market-fit-value{flex:1 1 auto;min-width:0;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.smc-market-fit-line--key .smc-market-fit-value{font-weight:600;color:var(--dsw-alias-label-primary)}
+.smc-market-fit-value--muted{color:var(--dsw-alias-label-secondary)}
+.smc-market-lead{font-size:12px;color:var(--dsw-alias-label-secondary);margin:2px 0 8px;line-height:1.6}
+.smc-market-disclaimer{margin:0 0 10px;padding:8px 12px;border:1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, var(--dsw-alias-border-l1));border-left:3px solid var(--dsw-alias-state-warn-primary);border-radius:8px;background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary)}
+.smc-market-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .smc-market-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;overflow:hidden}
 .smc-market-row{display:flex;gap:12px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .smc-market-row:last-child{border-bottom:0}
@@ -1329,7 +1429,7 @@ window.__ModuleLoader__.load({
 .smc-admin-form .smc-btn{height:28px}
 .smc-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px 14px;font-size:12px;box-shadow:0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent)}
 .smc-toast--error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
-@media (max-width:1100px){.smc-body{grid-template-columns:1fr}.smc-rail{position:static}.smc-kpis{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:1100px){.smc-market-sources{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:1100px){.smc-body{grid-template-columns:1fr}.smc-rail{position:static}.smc-kpis{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:600px){.smc-grid{grid-template-columns:1fr}.smc-title-row{flex-direction:column}.smc-actions{justify-content:flex-start}}
 @media (prefers-reduced-motion:reduce){.smc-switch-knob{transition:none}}
 `
