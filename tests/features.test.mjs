@@ -276,3 +276,17 @@ test('source group summary uses every actual invocation state, not only writable
   assert.equal(none.state, 'empty')
   assert.equal(none.count, 0)
 })
+
+
+test('only open-pstack middle groups carry fold UI; third-level categories contain no fold controls', () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const start = src.indexOf('function SourceGrandSection(props)')
+  const drawer = src.indexOf('function DetailDrawer(props)', start)
+  assert.ok(start > 0 && drawer > start)
+  const grand = src.slice(start, drawer)
+  assert.equal(grand.includes('aria-expanded'), false, 'third-level category must not toggle folding')
+  assert.equal(grand.includes('折叠第三级分类'), false)
+  assert.equal(grand.includes('smc-caret'), false)
+  assert.match(src, /node\.id === 'skill-pack' \? 'smc-source-fold-' \+ node\.id : null/)
+  assert.match(src, /setCollapsed\(!collapsed\)/)
+})

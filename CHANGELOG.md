@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Open-pstack folding is now at the middle groups only: click the entire「基础原则」or「工作流」row heading to independently collapse/expand all its third-level categories and skills. Removed the prior third-level caret and fold state; group switches and nested controls do not trigger folding.
+- Clarified this control in the README and update guide.
+
 ## 1.1.0
 
 - Management now opens on source hierarchy by default. Renamed `外部来源` → `本地其他来源` and `其他` → `手动安装` (internal IDs remain compatible).

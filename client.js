@@ -336,7 +336,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // A compact, shared tri-state control. A read-only switch stays visible,
+    // A shared switch control. A read-only switch stays visible,
     // keeps its real on/off/mixed state, and is disabled. No hover-only state.
     function MasterSwitch({ node, label, title, disabled, loading, onToggle }) {
       const state = node?.state
@@ -356,6 +356,11 @@ window.__ModuleLoader__.load({
     function SourceGroupSection(props) {
       const node = props.node
       const allCards = props.allCards || []
+      // Only the open-pstack middle groups own folding. Both the whole header
+      // row and its keyboard-focusable heading toggle the same local state;
+      // nested switches stop propagation, so changing invocation never folds it.
+      const foldKey = node.id === 'skill-pack' ? 'smc-source-fold-' + node.id : null
+      const [collapsed, setCollapsed] = useState(false)
       const renderCard = (s) => h(SkillCard, {
         key: s.name, skill: s, busy: props.busyName, onOpen: props.onOpen, onToggleModel: props.onToggleModel,
       })
@@ -381,8 +386,22 @@ window.__ModuleLoader__.load({
             const visibleChildCards = child.visibleCards || []
             if (visibleChildCards.length === 0) return null
             const grandchildren = Array.isArray(child.children) ? child.children : []
+            const foldable = !!foldKey
+            const bodyId = foldKey ? foldKey + '-' + child.id + '-body' : null
             return h('div', { key: child.id, id: 'smc-source-' + child.id, className: 'smc-source-child' },
-              h('div', { className: 'smc-source-child-head' },
+              h('div', {
+                className: 'smc-source-child-head' + (foldable ? ' smc-source-child-head--foldable' : ''),
+                onClick: foldable ? (e) => {
+                  if (e.target.closest?.('button, a, input, select')) return
+                  setCollapsed(!collapsed)
+                } : undefined,
+              },
+                foldable ? h('button', {
+                  type: 'button', className: 'smc-fold-label',
+                  'aria-expanded': String(!collapsed), 'aria-controls': bodyId,
+                  title: (collapsed ? '展开' : '折叠') + ' ' + child.name,
+                  onClick: (e) => { e.stopPropagation(); setCollapsed(!collapsed) },
+                }, h('span', { className: 'smc-source-child-name' }, child.name)) :
                 h('div', { className: 'smc-source-child-title' },
                   h('h3', { className: 'smc-source-child-name' }, child.name),
                   child.hint ? h('span', { className: 'smc-source-child-hint' }, child.hint) : null
@@ -400,15 +419,15 @@ window.__ModuleLoader__.load({
                   })
                 )
               ),
-              grandchildren.length > 0
-                ? h('div', { className: 'smc-source-grandchildren' },
+              foldable && collapsed ? null : (grandchildren.length > 0
+                ? h('div', { id: bodyId, className: 'smc-source-grandchildren' },
                   grandchildren.map((grand) => h(SourceGrandSection, {
                     key: grand.id, grand, parent: child, visibleCards: grand.visibleCards || [],
                     renderCard, busyName: props.busyName, masterBusy: props.masterBusy,
                     onMaster: props.onMaster, level1Id: node.id,
                   }))
                 )
-                : h('div', { className: 'smc-grid' }, visibleChildCards.map(renderCard))
+                : h('div', { id: bodyId, className: 'smc-grid' }, visibleChildCards.map(renderCard)))
             )
           })
         )
@@ -417,17 +436,9 @@ window.__ModuleLoader__.load({
 
     function SourceGrandSection(props) {
       const { grand, parent } = props
-      const [collapsed, setCollapsed] = useState(false)
-      const contentId = 'smc-grand-body-' + grand.id
+      const bodyId = 'smc-source-fold-' + parent.id + '-' + grand.id + '-body'
       return h('div', { id: 'smc-source-' + grand.id, className: 'smc-source-grand' },
         h('div', { className: 'smc-source-grand-head' },
-          h('button', {
-            type: 'button', className: 'smc-caret',
-            'aria-expanded': String(!collapsed), 'aria-controls': contentId,
-            'aria-label': (collapsed ? '展开' : '折叠') + '第三级分类 ' + grand.name,
-            title: (collapsed ? '展开' : '折叠') + ' ' + grand.name,
-            onClick: () => setCollapsed(!collapsed),
-          }, collapsed ? '▸' : '▾'),
           h('div', { className: 'smc-source-grand-title' },
             h('h4', { className: 'smc-source-grand-name' }, grand.name),
             grand.hint ? h('span', { className: 'smc-source-grand-hint' }, grand.hint) : null
@@ -448,7 +459,7 @@ window.__ModuleLoader__.load({
             })
           )
         ),
-        collapsed ? null : h('div', { id: contentId, className: 'smc-grid' }, props.visibleCards.map(props.renderCard))
+        h('div', { id: bodyId, className: 'smc-grid' }, props.visibleCards.map(props.renderCard))
       )
     }
 
@@ -1050,6 +1061,13 @@ window.__ModuleLoader__.load({
 .smc-source-children{display:flex;flex-direction:column;gap:10px;padding:10px}
 .smc-source-child{padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .smc-source-child-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;padding:0 2px}
+.smc-source-child-head--foldable{cursor:pointer;border-radius:6px}
+.smc-source-child-head--foldable:hover{background:var(--dsw-alias-bg-layer-2)}
+.smc-source-child-head--foldable .smc-fold-label{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;padding:4px 6px;cursor:pointer}
+.smc-source-child-head--foldable .smc-fold-label:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.smc-fold-label .smc-source-child-name{font-weight:650;white-space:nowrap}
+.smc-fold-label .smc-source-child-hint{white-space:normal}
+.smc-source-child-head--foldable .smc-group-master{cursor:default}
 .smc-source-child-title{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1}
 .smc-source-child-name{font-size:13px;margin:0;font-weight:650}
 .smc-source-child-hint{font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
