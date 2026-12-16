@@ -23,7 +23,8 @@ node --test tests/*.test.mjs
 1. 从 `main` 创建修改分支并更新必要的测试。**不要直接编辑 Swift/宿主或第三方插件技能**。来源分类、UI、同步和更新脚本由本插件自身维护。
 2. `node --test tests/*.test.mjs` 通过，再用本机 Harness 的插件管理加载本地目录并**打开页面验证真实操作**；仅 API 有数据不代表入口正常。`npm pack --dry-run --json` 核对包中必含 `package.json`、`cordis.patch.yml`、`bundled/open-pstack/VERSION`、`README.md`、`LICENSE` 和上游许可。
 3. 更新 [CHANGELOG](../CHANGELOG.md)、README 和功能或行为相关的维护文档（包括本页在新规则改变时）。
-4. 发布采用语义版本：兼容修复升 patch；新行为/界面约定升 minor。提 PR 并等 GitHub Actions，合并后创建带变更说明的 GitHub Release 和对应 tag；不要覆盖他人已发布的 tag。
+4. 发版前核对 `package.json` 的 `engines.DSH` 与 `node` 是否仍覆盖实测基线；宿主大版本升级后先在本机验证再放宽上界，找不到验证证据就保持原范围。
+5. 发布采用语义版本：兼容修复升 patch；新行为/界面约定升 minor。提 PR 并等 GitHub Actions，合并后创建带变更说明的 GitHub Release 和对应 tag；不要覆盖他人已发布的 tag。
 5. 如果本机使用本地路径连接（plugin link），更改会立即影响当前开发环境；需要插件管理重新加载后再测。克隆仓库可与挂载到本机的插件目录分开，防止 iCloud 同步与开发编辑相撞。
 
 ```bash
