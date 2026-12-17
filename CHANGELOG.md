@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.6 — 切换为可发布的 npm 包名
+
+- `package.json` 的 `name` 由 `@local/skill-center` 改为 `@glimmer-hey/skill-center`，去掉 `private`，加 `publishConfig.access = public`，使这个包能被 `npm publish` 发到公共仓库。
+- 原因：两个市场索引（第三方市场与官方目录派生的索引）只收录 `source.type = npm` 的条目，纯 GitHub 来源的插件无法进入搜索结果；要能被搜到并一键安装，必须提供 npm 包。
+- 本机 profile 的依赖与软链已同步改名为 `@glimmer-hey/skill-center`，旧链接已移入废纸篓；宿主下次启动按新包名装载。
+
 ## 2.1.5 — 客户端改为懒加载，修复入口偶发不出现
 
 - 根因：清单里的客户端声明是 `platform: web` + `immediately: true` + 三个 `inject`（`client-locale` / `client-ui-renderer` / `client-ui-layout`）。这要求宿主启动瞬间就把这三个客户端包准备好并立即执行本插件的客户端代码；只要那时序没对上，加载就静默失败——表现是插件页显示「已启用」、后端接口正常，但左侧没有「技能中心」入口。重新启用一次插件又会出现，看起来就是「时好时坏」。
