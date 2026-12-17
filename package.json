@@ -1,6 +1,6 @@
 {
   "name": "@local/skill-center",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "private": true,
   "type": "module",
   "description": "技能中心（skill-center）：DeepSeek Harness 双索引可视化技能管理台，内置 69 个本地化 open-pstack 技能包，支持宿主/第三方插件真实技能扫描、抽屉功能速览、调用开关与后台 agent 更新。",
@@ -31,13 +31,7 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web",
-      "immediately": true,
-      "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-renderer",
-        "@deepseek-ai/dsh-client-ui-layout"
-      ]
+      "platform": "web"
     }
   },
   "peerDependencies": {
