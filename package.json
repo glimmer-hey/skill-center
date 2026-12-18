@@ -1,6 +1,6 @@
 {
   "name": "@glimmer-hey/skill-center",
-  "version": "2.1.6",
+  "version": "2.1.7",
   "type": "module",
   "description": "技能中心（skill-center）：DeepSeek Harness 双索引可视化技能管理台，内置 69 个本地化 open-pstack 技能包，支持宿主/第三方插件真实技能扫描、抽屉功能速览、调用开关与后台 agent 更新。",
   "exports": {
@@ -51,7 +51,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "DSH": ">=0.2.0 <=0.3.0-rc.3"
+    "DSH": ">=0.2.0 <=0.3.0-rc.4"
   },
   "repository": {
     "type": "git",

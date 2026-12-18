@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.7 — 上界跟进宿主 0.3.0-rc.4
+
+- `engines.DSH` 由 `>=0.2.0 <=0.3.0-rc.3` 调整为 `>=0.2.0 <=0.3.0-rc.4`：宿主已自动升级到 `0.3.0-rc.4`，旧上界会把插件整包挡下，表现就是重启后左侧没有「技能中心」、插件页显示未运行。
+- 教训：`engines` 上界写死到具体 rc 会让插件在宿主每次小版本升级后失效。后续考虑改为 `<0.4.0` 这类宽区间，只在确认不兼容时才收窄。
+
 ## 2.1.6 — 切换为可发布的 npm 包名
 
 - `package.json` 的 `name` 由 `@local/skill-center` 改为 `@glimmer-hey/skill-center`，去掉 `private`，加 `publishConfig.access = public`，使这个包能被 `npm publish` 发到公共仓库。
