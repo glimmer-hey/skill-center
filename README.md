@@ -87,7 +87,10 @@ skill-center/
 ├── bundled/open-pstack/       # 69 个技能、版本、上游许可与声明
 ├── lib/                       # 数据、分类、开关、安全删除、后台更新
 ├── scripts/openpstack-update.mjs # prepare / plan / apply / status
-├── docs/                      # 维护说明、许可与逐技能引用
+├── docs/                      # 三类文档，见下方索引
+│   ├── MAINTENANCE.md         # 更新、发版与复查清单
+│   ├── PROVENANCE.md          # 代码与技能的上游来源与许可
+│   └── SKILL_CREDITS.md       # 69 个技能逐项署名
 ├── tests/                     # node:test 回归套件
 ├── README.md / LICENSE / CHANGELOG.md
 └── .github/                   # PR/Issue 模板与云端测试工作流

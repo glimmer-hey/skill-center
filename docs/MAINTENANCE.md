@@ -37,6 +37,8 @@ git push -u origin fix/your-change
 ```
 
 > 当前插件的 package `name` 为 `@glimmer-hey/skill-center`，本地以 `file:` 源码链接安装，公共 npm 只负责对外分发；客户端模块 id 必须与包名一致。不要把 GitHub 私钥或密码提交到仓库，也不要通过放宽安全校验来「修通」安装。
+>
+> 对外发布：`npm publish`（需本机输入 2FA 验证码），发布后回读 `registry.npmjs.org` 确认 `dist-tags.latest` 指向新版本；本机仍保持 `file:` 安装，不用 npm 版覆盖本地。
 
 ## 功能与规则概览
 
