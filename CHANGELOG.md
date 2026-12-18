@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.9 — 客户端模块 id 跟进新包名
+
+- `client.js` 顶部 `window.__ModuleLoader__.load({ id: ... })` 里的 id 仍是 `@local/skill-center`。宿主按新包名在页面模块图里找客户端模块，对不上就整块不 apply —— 表现为后端 200，但左侧没有「技能中心」、面板打不开。
+- 这是改名遗留的第四处（前三处：profile 依赖、profile bundles 清单、插件 `cordis.patch.yml` 的 name）。同步改了 `tests/features.test.mjs` 的断言与 `docs/MAINTENANCE.md` 的说明。
+
 ## 2.1.8 — 补丁清单模块名跟进新包名
 
 - `cordis.patch.yml` 里插入行的 `name` 从 `@local/skill-center` 改为 `@glimmer-hey/skill-center`。改名时漏了这一处，导致宿主装配出的行仍指向旧包名，在 profile 里解析不到 → 侧栏没有「技能中心」、插件页显示未运行。

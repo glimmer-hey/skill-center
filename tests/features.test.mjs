@@ -207,7 +207,7 @@ test('sidebar entry id and main panel key stay identical for the real client bun
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   let definition
   vm.runInNewContext(src, { window: { __ModuleLoader__: { load(value) { definition = value } } } }, { filename: 'client.js' })
-  assert.equal(definition.id, '@local/skill-center')
+  assert.equal(definition.id, '@glimmer-hey/skill-center')
   const React = {
     createElement: () => null, useState: (v) => [v, () => {}], useEffect: () => {},
     useMemo: (fn) => fn(), useRef: (v) => ({ current: v }), useCallback: (fn) => fn,

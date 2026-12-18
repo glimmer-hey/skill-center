@@ -36,7 +36,7 @@ git push -u origin fix/your-change
 # 在 GitHub 页面创建 PR；主仓拥有者可合并必要变更
 ```
 
-> 当前插件的 package `name` 为 `@local/skill-center`，是本地/自托管 bundle 标识，不发布到公共 npm registry；从 GitHub/Release 安装即可。不要把 GitHub 私钥或密码提交到仓库，也不要通过放宽安全校验来「修通」安装。
+> 当前插件的 package `name` 为 `@glimmer-hey/skill-center`，本地以 `file:` 源码链接安装，公共 npm 只负责对外分发；客户端模块 id 必须与包名一致。不要把 GitHub 私钥或密码提交到仓库，也不要通过放宽安全校验来「修通」安装。
 
 ## 功能与规则概览
 
