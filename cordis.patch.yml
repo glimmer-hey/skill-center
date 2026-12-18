@@ -1,4 +1,4 @@
 - insert:
     - id: skill-center
-      name: '@local/skill-center'
+      name: '@glimmer-hey/skill-center'
       config: {}
