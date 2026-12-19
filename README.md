@@ -54,7 +54,7 @@ https://github.com/glimmer-hey/skill-center
 
 | 项目 | 要求 | 说明 |
 | --- | --- | --- |
-| 宿主版本 | `>=0.2.0 <=0.3.0-rc.4` | 写在 `package.json` 的 `engines` 里，不满足时安装会被拒；覆盖 0.2.x 全系到 `0.3.0-rc.4`（含 rc.4，不含后续 rc） |
+| 宿主版本 | `>=0.2.0 <0.4.0` | 写在 `package.json` 的 `engines` 里，不满足时安装会被拒；覆盖 0.2.x 与 0.3.x 全系（含各 rc），0.4.0 起需重新验证后再放宽 |
 | Node.js | `>=20` | 宿主与插件运行期要求 |
 | React | `^19.3.1` | 作为 peer 依赖由宿主提供，插件不打包第二份 |
 | 渲染载体 | Web 页面（`dsh.client.platform = web`） | 桌面端是内嵌 WebView，同一套面板；CLI 等无界面载体不会出现「技能中心」入口 |
