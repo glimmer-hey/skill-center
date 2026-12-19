@@ -4,15 +4,15 @@
 
 技能中心是独立实现了可视化界面、来源分类、开关和更新工具链的本地插件，**不原创也不独占**内置的 69 个技能。内置文件来自上游开源作品：技能内容和辅助材料是主要受版权保护的部分，依据上游提供的 MIT 许可复制与分发；中文简介和调用开关的本地化由本项目在本机既有副本上整理；界面、同步与更新工具链是技能中心独立实现。技能中的提示词、方法启发源自公开的 pstack / cursor-team-kit / thermos 写作与实践，归属原作者。
 
-- **上游移植与发行**：[michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude)（MIT），原作者兼维护者 Michael Denyer；npm 包 [open-pstack@0.9.188](https://registry.npmjs.org/open-pstack/-/open-pstack-0.9.188.tgz)，取技能子树 `plugin/skills/`。
+- **上游移植与发行**：[michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude)（MIT），原作者兼维护者 Michael Denyer；npm 包 [open-pstack@1.0.0](https://registry.npmjs.org/open-pstack/-/open-pstack-1.0.0.tgz)，取技能子树 `plugin/skills/`。
 - **pstack 原目标与灵感主线**：[cursor/plugins/pstack](https://github.com/cursor/plugins/tree/e46364b8be46000b7df0f260550cd712afbb8d36/pstack)，作者 Lauren Tan（MIT）。上游分段增补与移植详细来源见原始声明；此处不把每个后续出场的人都写成原文件唯一作者。
 - **Cursor Team Kit**：[cursor-team-kit](https://github.com/cursor/plugins/tree/e46364b8be46000b7df0f260550cd712afbb8d36/cursor-team-kit)，作者 Cursor（MIT）：Deslop 与 PR/CI 协作类作品的来源之一。
 - **Cursor thermos**：[thermos](https://github.com/cursor/plugins/tree/118e73b0e196e4d49d5aade7ce6dd8985a621f68/thermos)，作者 Cursor（MIT）：thermos 与 thermonuclear 审查思路的来源之一。
-- **额外致谢与灵感边界**：来自公开 pstack 技能生态中的实践与工作流思想帮助设计了本插件；本插件未宣称获得原作者、Cursor 或 DeepSeek 的背书或联合出品。具体引用以各已保留的许可、来源声明和逐技能表为准。参考上游公开 [NOTICE](https://github.com/michael-denyer/pstack-claude/blob/v0.9.188/NOTICE.md)、[技能子集 NOTICE](https://github.com/michael-denyer/pstack-claude/blob/v0.9.188/NOTICE-skills.md) 与 [MIT 许可](https://github.com/michael-denyer/pstack-claude/blob/v0.9.188/LICENSE)。
+- **额外致谢与灵感边界**：来自公开 pstack 技能生态中的实践与工作流思想帮助设计了本插件；本插件未宣称获得原作者、Cursor 或 DeepSeek 的背书或联合出品。具体引用以各已保留的许可、来源声明和逐技能表为准。参考上游公开 [NOTICE](https://github.com/michael-denyer/pstack-claude/blob/v1.0.0/NOTICE.md)、[技能子集 NOTICE](https://github.com/michael-denyer/pstack-claude/blob/v1.0.0/NOTICE-skills.md) 与 [MIT 许可](https://github.com/michael-denyer/pstack-claude/blob/v1.0.0/LICENSE)。
 
 ## 实际核验及改动口径
 
-核验日期：2026-12-16。以实取 `npm:open-pstack@0.9.188` 原始包为源：
+核验日期：2026-12-16；2026-12-19 与 `npm:open-pstack@1.0.0` 逐文件比对确认内容一致，仅版本标记跟进。以实取原始包为源：
 
 - 69 个本地技能目录与上游 `plugin/skills/` 一一对应，全部取自该版本快照；`make-bot-ui` 不打包。
 - 已改写的 `description` 与用户开关**不**记为“上游原样”；随技能保留的脚本与参考资料也不删。与 npm 包逐文件对照：69 个技能中仅各 `SKILL.md` 的 `description` 与调用开关与 npm 文本不同，其它 frontmatter 键（如路径条件）与正文保持；正文已是上游移植版本（包含运行名/工具映射等既有适配），未把它们计入本项目新改写。

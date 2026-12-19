@@ -27,6 +27,16 @@ node --test tests/*.test.mjs
 5. 发布采用语义版本：兼容修复升 patch；新行为/界面约定升 minor。提 PR 并等 GitHub Actions，合并后创建带变更说明的 GitHub Release 和对应 tag；不要覆盖他人已发布的 tag。
 5. 如果本机使用本地路径连接（plugin link），更改会立即影响当前开发环境；需要插件管理重新加载后再测。克隆仓库可与挂载到本机的插件目录分开，防止 iCloud 同步与开发编辑相撞。
 
+### 发版顺序（固定）
+
+**本地先装最新 → 本机验证通过 → 再发包 → 发包后不再从 npm 重装。**
+
+- 开发与验收都在 `file:` 直连的本地仓库里做，这是用户真实使用的链路；本机跑的就是最新改动。
+- 只有本机页面与接口都验过、没有问题，才做 tag、GitHub Release 与 npm 发布。
+- 发布完成后**不要**再用 `npm i @glimmer-hey/skill-center` 或干净目录安装来做验收：那会用 npm 版覆盖本机 `file:` 链接，把开发态换成发布态，还可能撞上发布年龄闸门导致整表校验失败。
+- 发包后的验收对象是远端一致性：registry 上的 `version` 与 `dist-tags`、GitHub Release 是否 Latest、远端 HEAD 与本地是否一致。
+- 包内字段（补丁名、客户端模块 id、`bundled/open-pstack/VERSION`）应在发包前的 `npm pack --dry-run` 阶段核对，而不是发布后下载回来查。
+
 ```bash
 # 仅在维护者本人已配置 GitHub SSH 且修改已审阅后运行
 git switch -c fix/your-change
