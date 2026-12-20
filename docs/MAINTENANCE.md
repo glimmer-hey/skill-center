@@ -8,7 +8,7 @@
 
 1. 在 DeepSeek Harness 的**插件（Plugins）→ 安装插件**选择本仓库 `https://github.com/glimmer-hey/skill-center` 或已发布的安装包。公开源可匿名拉取；不要贴个人令牌到插件代码、Issue 或 README。
 2. 更新插件包后启用，**刷新或重新打开 Harness 窗口，再点「技能中心」**以确认客户端新代码已加载。打开左侧「技能中心」，默认按来源分级展示。
-3. 日常更新技能：点顶部「更新 open-pstack 技能包」。会启动 DSH 后台 agent 运行 `scripts/openpstack-update.mjs prepare`、适配审查、`apply`；下载包校验 sha512，保留中文简介和开关，校验后进行原子替换，删除移到废纸篓。`make-bot-ui` 不移入。此操作只改 open-pstack 的受管用户技能，不动宿主、第三方插件和本地其他来源。
+3. 技能包更新随插件版本走，界面不再提供「检查更新 / 更新技能包」按钮。发现上游 `open-pstack` 有新版本时，用 `node scripts/openpstack-update.mjs prepare` 拉取并出计划、完成适配审查后 `apply` 到本机，再把新版打回 `bundled/open-pstack/`（同步 `VERSION` 与 `package.json` 的版本），随下一次插件发版一起发布。下载包校验 sha512，保留中文简介与调用开关，删除移入废纸篓；`make-bot-ui` 永久排除。
 4. 新装时插件自带的 69 技能仅在目标目录已有同名技能时保留用户副本；用插件内置版本升级时会同步内置的技能内容。
 
 ### 维护者：本 Git 仓库
@@ -26,6 +26,50 @@ node --test tests/*.test.mjs
 4. 发版前核对 `package.json` 的 `engines.DSH` 与 `node` 是否仍覆盖实测基线；宿主大版本升级后先在本机验证再放宽上界，找不到验证证据就保持原范围。
 5. 发布采用语义版本：兼容修复升 patch；新行为/界面约定升 minor。提 PR 并等 GitHub Actions，合并后创建带变更说明的 GitHub Release 和对应 tag；不要覆盖他人已发布的 tag。
 5. 如果本机使用本地路径连接（plugin link），更改会立即影响当前开发环境；需要插件管理重新加载后再测。克隆仓库可与挂载到本机的插件目录分开，防止 iCloud 同步与开发编辑相撞。
+
+### 本机改动为什么不生效：file: 依赖是副本，不是链接
+
+宿主把 profile 里 `file:` 指向源码目录的插件**物化成真实目录副本**放在 `~/.harness/profiles/desktop/node_modules/<包名>`，不是符号链接。所以改仓库源码后，即使重启宿主也只是重新加载那份旧副本，界面和接口都不会变。
+
+判断方法：`stat -f "%HT" <副本路径>` 应为 `Directory`，且副本的 `package.json` 版本落后于仓库。
+
+刷新顺序（每次改完源码、要本机看效果时）：
+
+```bash
+# 1) 旧副本先进废纸篓留底
+BK=~/.Trash/skill-center-nodecopy-$(date +%Y%m%d-%H%M%S)
+mv <副本路径> "$BK"
+# 2) 从仓库同步一份新的
+mkdir -p <副本路径>
+rsync -a --exclude '.git' --exclude 'node_modules' --exclude '.DS_Store' /Users/heyang/Projects/skill-center/ <副本路径>/
+# 3) 复核版本与关键文件，再重载插件
+node -p "require('<副本路径>/package.json').version"
+```
+
+副本里出现旧版本号、插件页显示 `v` 落后于仓库，都先查这一层，不要当成宿主缓存。
+
+### 常驻任务：跟进上游 open-pstack
+
+插件内置技能包按「随插件版本发布」处理，所以每次发版前先做一次上游核对：
+
+```bash
+npm view open-pstack version          # 上游最新
+cat bundled/open-pstack/VERSION       # 本次内置
+```
+
+两边不一致时：`prepare` → 适配审查 → `apply` → 把新版技能同步进 `bundled/open-pstack/` 并更新 `VERSION` 与 `bundled/open-pstack/package.json` 的版本，同时把该版本在 npm 上的真实发布时间写进 `package.json` 的 `releasedAt`（取 `npm view open-pstack time` 里对应版本的时间），面板会显示这个日期 → 升插件版本发版。一致时本项无需动作。
+
+### 更新内置包时的适配审查清单
+
+`apply` 强制要求 `~/.harness/skill-center/open-pstack-update/adaptation.json`，缺了会直接拒绝。审查按下面几条做：
+
+- `make-bot-ui` 永不安装、永不更新、永不删除。
+- 其他受管技能完全跟随 `npm:open-pstack` 的增减，不自行留旧技能。
+- 只允许改暂存目录、写 `adaptation.json` 与 `classification-overrides.json`；不要直接编辑 `~/.agents/skills`，也不要改插件源码。
+- 暂存的 `SKILL.md` 已合并本地中文简介与当前调用开关：不要改回英文，也不要改动开关状态。
+- 新增技能要给中文简介，并归入已有功能场景，不新建分类。
+- 核对 `poteto-mode` 的平台映射引用（含 `deepseek-harness-tools.md`）；上游若只留下 Claude/Cursor 专属假设，只在暂存里做最小修正。
+- 结果写入 `{"reviewed":true,"summary":"…","editedFiles":["staging/<技能>/<文件>"]}`，再跑 `apply`。
 
 ### 发版顺序（固定）
 

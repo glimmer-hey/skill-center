@@ -292,7 +292,8 @@ test('category rows are plain headers: no caret, no folding state anywhere', () 
   const cat = src.slice(src.indexOf('function CategorySection('), src.indexOf('function MasterSwitch('))
   assert.ok(cat.includes("h('h2', { className: 'smc-group-name'"))
   const source = src.slice(src.indexOf('function SourceGroupSection('), src.indexOf('function DetailDrawer('))
-  assert.ok(source.includes('h(PagedGrid, { id: bodyId, cards: visibleChildCards, renderCard })'))
+  assert.ok(source.includes('h(SkillGrid, { id: bodyId, cards: visibleChildCards, renderCard })'),
+    '一级分类下的技能应一次性全部渲染，不再分页')
   assert.ok(source.includes("id: 'smc-source-' + child.id"))
 })
 

@@ -11,7 +11,6 @@ import {
   mergeSkillFrontmatter, skillBodyHash, hashTree,
   installBundledSkillsIfMissing, inspectBundledSync, syncLocalWithBundled,
 } from '../lib/openpstack.js'
-import { buildOpenPstackPrompt } from '../lib/openpstack-agent.js'
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'smc-openpstack-')) }
 
@@ -154,22 +153,6 @@ test('open-pstack prepare/apply keeps local frontmatter, follows additions/remov
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
-test('background prompt includes the dual indexes, detailed function guide and classification override instructions', () => {
-  const prompt = buildOpenPstackPrompt({
-    pluginDir: '/tmp/skill-management-center',
-    dataDir: '/tmp/smc-data',
-    pack: { installedVersion: '0.9.188', packageName: 'open-pstack' },
-  })
-  assert.match(prompt, /来源层级索引/)
-  assert.ok(prompt.includes('官方宿主 / 第三方插件 / open-pstack 技能包 / 本地其他来源'))
-  assert.match(prompt, /基础原则.*工作流/)
-  assert.match(prompt, /第三层/)
-  assert.match(prompt, /功能场景索引/)
-  assert.match(prompt, /principle-design（原则 · 设计与建模）/)
-  assert.match(prompt, /classification-overrides\.json/)
-  assert.match(prompt, /make-bot-ui/)
-  assert.match(prompt, /DSH 适配/)
-})
 
 
 test('bundled open-pstack payload can seed a fresh installation and sync updates into it', async () => {

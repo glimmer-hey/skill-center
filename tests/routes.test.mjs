@@ -313,3 +313,98 @@ test('master requests never mutate a read-only host or third-party group', async
   const bad = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'not-a-group', value: false } })
   assert.equal(bad.status, 400)
 })
+
+test('trash routes: list, restore and empty round-trip a deleted skill', async () => {
+  const home = tmpdir()
+  const userRoot = path.join(home, '.agents', 'skills')
+  const appTrash = path.join(home, 'skill-center-trash')
+  const systemTrash = path.join(home, '.Trash')
+  const sk = makeSkill(home, 'demo', '---\nname: demo\ndescription: 演示\n---\nbody\n')
+  const { routes } = makeHarness([sk], home, { harnessHome: home, userSkillsRoot: userRoot, appTrashDir: appTrash, trashDir: systemTrash })
+
+  const before = await call(routes, 'trash-list')
+  assert.equal(before.status, 200)
+  assert.equal(before.body.items.length, 0)
+
+  const del = await call(routes, 'delete-skill', { method: 'POST', body: { name: 'demo' } })
+  assert.equal(del.body.ok, true)
+  assert.equal(fs.existsSync(path.dirname(sk.path)), false)
+
+  const listed = await call(routes, 'trash-list')
+  assert.equal(listed.body.items.length, 1)
+  assert.equal(listed.body.items[0].name, 'demo')
+
+  const restored = await call(routes, 'trash-restore', { method: 'POST', body: { entry: listed.body.items[0].entry } })
+  assert.equal(restored.body.ok, true)
+  assert.equal(fs.existsSync(path.join(home, 'skills', 'demo', 'SKILL.md')), true)
+
+  const del2 = await call(routes, 'delete-skill', { method: 'POST', body: { name: 'demo' } })
+  assert.equal(del2.body.ok, true)
+  const emptied = await call(routes, 'trash-empty', { method: 'POST', body: {} })
+  assert.equal(emptied.body.ok, true)
+  assert.equal(emptied.body.moved.length, 1)
+  assert.equal(fs.readdirSync(systemTrash).length, 1)
+})
+
+test('create-skill writes into the user skills root and rejects bad input', async () => {
+  const home = tmpdir()
+  const userRoot = path.join(home, '.agents', 'skills')
+  fs.mkdirSync(userRoot, { recursive: true })
+  const { routes } = makeHarness([], home, { harnessHome: home, userSkillsRoot: userRoot })
+
+  const ok = await call(routes, 'create-skill', { method: 'POST', body: { name: 'brand-new', description: '新技能', body: '# 用法' } })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.body.ok, true)
+  assert.match(fs.readFileSync(path.join(userRoot, 'brand-new', 'SKILL.md'), 'utf8'), /name: brand-new/)
+
+  const dup = await call(routes, 'create-skill', { method: 'POST', body: { name: 'brand-new', description: '重复' } })
+  assert.equal(dup.body.ok, false)
+  assert.equal(dup.body.code, 'EXISTS')
+
+  const bad = await call(routes, 'create-skill', { method: 'POST', body: { name: 'Not Allowed', description: 'x' } })
+  assert.equal(bad.body.ok, false)
+  assert.equal(bad.body.code, 'BAD_NAME')
+})
+
+test('install-skill refuses a non-https link without writing anything', async () => {
+  const home = tmpdir()
+  const userRoot = path.join(home, '.agents', 'skills')
+  fs.mkdirSync(userRoot, { recursive: true })
+  const { routes } = makeHarness([], home, { harnessHome: home, userSkillsRoot: userRoot })
+
+  const r = await call(routes, 'install-skill', { method: 'POST', body: { url: 'git@github.com:owner/repo.git' } })
+  assert.equal(r.status, 200)
+  assert.equal(r.body.ok, false)
+  assert.equal(r.body.code, 'BAD_URL')
+  assert.deepEqual(fs.readdirSync(userRoot), [])
+
+  const missing = await call(routes, 'install-skill', { method: 'POST', body: {} })
+  assert.equal(missing.status, 400)
+})
+
+test('trash restore puts the skill back into the category it was deleted from', async () => {
+  const home = tmpdir()
+  const userRoot = path.join(home, '.agents', 'skills')
+  const appTrash = path.join(home, 'skill-center-trash')
+  const sk = makeSkill(home, 'categorized', '---\nname: categorized\ndescription: 有分类\n---\nbody\n')
+  const { routes, store } = makeHarness([sk], home, {
+    harnessHome: home, userSkillsRoot: userRoot, appTrashDir: appTrash, trashDir: path.join(home, '.Trash'),
+  })
+  const state = store.load()
+  state.assignments = state.assignments || {}
+  state.assignments.categorized = { categoryId: 'code-quality', mode: 'manual' }
+  store.save(state)
+
+  const del = await call(routes, 'delete-skill', { method: 'POST', body: { name: 'categorized' } })
+  assert.equal(del.body.ok, true)
+  assert.equal(store.load().assignments.categorized, undefined, '删除时应清掉分类记录')
+
+  const listed = await call(routes, 'trash-list')
+  assert.equal(listed.body.items[0].categoryId, 'code-quality', '回收站记录里应留着分类')
+
+  const back = await call(routes, 'trash-restore', { method: 'POST', body: { entry: listed.body.items[0].entry } })
+  assert.equal(back.body.ok, true)
+  const after = store.load().assignments.categorized
+  assert.equal(after && after.categoryId, 'code-quality', '恢复后分类应还原')
+  assert.equal(after && after.mode, 'manual')
+})
