@@ -4,7 +4,7 @@
 
 技能中心是独立实现了可视化界面、来源分类、开关和更新工具链的本地插件，**不原创也不独占**内置的 69 个技能。内置文件来自上游开源作品：技能内容和辅助材料是主要受版权保护的部分，依据上游提供的 MIT 许可复制与分发；中文简介和调用开关的本地化由本项目在本机既有副本上整理；界面、同步与更新工具链是技能中心独立实现。技能中的提示词、方法启发源自公开的 pstack / cursor-team-kit / thermos 写作与实践，归属原作者。
 
-- **上游移植与发行**：[michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude)（MIT），原作者兼维护者 Michael Denyer；npm 包 [open-pstack@1.0.0](https://registry.npmjs.org/open-pstack/-/open-pstack-1.0.0.tgz)，取技能子树 `plugin/skills/`。
+- **上游移植与发行**：[michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude)（MIT），原作者兼维护者 Michael Denyer；npm 包 [open-pstack@1.0.1](https://registry.npmjs.org/open-pstack/-/open-pstack-1.0.1.tgz)，取技能子树 `plugin/skills/`。
 - **pstack 原目标与灵感主线**：[cursor/plugins/pstack](https://github.com/cursor/plugins/tree/e46364b8be46000b7df0f260550cd712afbb8d36/pstack)，作者 Lauren Tan（MIT）。上游分段增补与移植详细来源见原始声明；此处不把每个后续出场的人都写成原文件唯一作者。
 - **Cursor Team Kit**：[cursor-team-kit](https://github.com/cursor/plugins/tree/e46364b8be46000b7df0f260550cd712afbb8d36/cursor-team-kit)，作者 Cursor（MIT）：Deslop 与 PR/CI 协作类作品的来源之一。
 - **Cursor thermos**：[thermos](https://github.com/cursor/plugins/tree/118e73b0e196e4d49d5aade7ce6dd8985a621f68/thermos)，作者 Cursor（MIT）：thermos 与 thermonuclear 审查思路的来源之一。
@@ -12,7 +12,7 @@
 
 ## 实际核验及改动口径
 
-核验日期：2026-12-16；2026-12-19 与 `npm:open-pstack@1.0.0` 逐文件比对确认内容一致，仅版本标记跟进。以实取原始包为源：
+核验日期：2026-12-16；2026-12-19 与 `npm:open-pstack@1.0.0` 逐文件比对确认内容一致，仅版本标记跟进；2026-12-22 与 `npm:open-pstack@1.0.1` 比对，受管技能集合不变（69 个，新增 0、移除 0），实际内容变动落在 `poteto-mode`（`watch-pr` 脚本拆分与 `cancel-confirm`、`snapshot-guards` 等新增文件，外加 `references/pi-tools.md` 一句模型默认值）与 `statechart`（`lean` 后端与 `run.ts` 及三个新测试）。以实取原始包为源：
 
 - 69 个本地技能目录与上游 `plugin/skills/` 一一对应，全部取自该版本快照；`make-bot-ui` 不打包。
 - 已改写的 `description` 与用户开关**不**记为“上游原样”；随技能保留的脚本与参考资料也不删。与 npm 包逐文件对照：69 个技能中仅各 `SKILL.md` 的 `description` 与调用开关与 npm 文本不同，其它 frontmatter 键（如路径条件）与正文保持；正文已是上游移植版本（包含运行名/工具映射等既有适配），未把它们计入本项目新改写。

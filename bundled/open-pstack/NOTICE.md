@@ -1,9 +1,9 @@
 # 内置 open-pstack 技能的来源与许可
 
-本目录是「技能中心」另行分发的 **open-pstack 1.0.0 本地化技能子集**，并非独立原创，也不是 Lauren Tan、Michael Denyer 或 Cursor 官方发布的 skill-center 插件。技能原文的著作权归各原作者；本中心仅复用已开源的能力与文案，不表示原作者对本插件的认可、赞助或背书。
+本目录是「技能中心」另行分发的 **open-pstack 1.0.1 本地化技能子集**，并非独立原创，也不是 Lauren Tan、Michael Denyer 或 Cursor 官方发布的 skill-center 插件。技能原文的著作权归各原作者；本中心仅复用已开源的能力与文案，不表示原作者对本插件的认可、赞助或背书。
 
-- 上游 npm 包：[`open-pstack@1.0.0`](https://www.npmjs.com/package/open-pstack/v/1.0.0)，[对应源码标签 v1.0.0](https://github.com/michael-denyer/pstack-claude/tree/v1.0.0)
-- 本目录取自 npm 发布内容中的 `plugin/skills/` 子树（2026-12-16 实查 0.9.188；2026-12-19 与 1.0.0 逐文件比对确认内容一致）；上游仓库：[michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude)
+- 上游 npm 包：[`open-pstack@1.0.1`](https://www.npmjs.com/package/open-pstack/v/1.0.1)，[对应源码标签 v1.0.1](https://github.com/michael-denyer/pstack-claude/tree/v1.0.1)
+- 本目录取自 npm 发布内容中的 `plugin/skills/` 子树（2026-12-16 实查 0.9.188；2026-12-19 与 1.0.0 逐文件比对确认内容一致；2026-12-22 与 1.0.1 比对，差异只在 `poteto-mode` 与 `statechart` 两个技能的脚本与参考资料）；上游仓库：[michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude)
 - **69 个技能**（24 条基础原则、45 个工作流）；`make-bot-ui` 不随插件分发。保留 1 套辅助许可材料（不计作技能）。
 - **与 npm 原包的差异**：本机用户技能的 `SKILL.md` **仅 frontmatter 的 `description` 与调用开关（`disable-model-invocation` / `user-invocable`）有调整，其他路径 glob 等原有键保持**；中文简介和停用开关不是上游原样，其他技能正文和辅助文件与 npm 包逐文件核对。界面、分类、安装、同步、更新脚本及中文文案为技能中心另行编写（亦可能有开发者协作贡献）。
 - **原始许可材料随本目录保留**：[MIT 主许可证](LICENSE)、[Cursor Team Kit 许可](LICENSE-cursor-team-kit)、[thermos 许可](LICENSE-thermos)、[技能子集声明](NOTICE-skills.md)、[上游移植完整来源登记](NOTICE.md)。`skills/poteto-mode/references/licenses/` 内另有随技能迁移的版权和许可文本，不能当作无效文件移除。

@@ -1,6 +1,6 @@
 # 技能中心 · Skill Center
 
-DeepSeek Harness（DSH）本地可视化技能管理插件，面向会安装多个技能的用户。**自带 69 个本地化 open-pstack 技能（1.0.0）**，安装并启用后写入用户技能目录，不需要单独安装 open-pstack。
+DeepSeek Harness（DSH）本地可视化技能管理插件，面向会安装多个技能的用户。**自带 69 个本地化 open-pstack 技能（1.0.1）**，安装并启用后写入用户技能目录，不需要单独安装 open-pstack。
 
 - 当前版本：[package.json](package.json) 与 [Releases](https://github.com/glimmer-hey/skill-center/releases) 为准。
 - 开源许可：插件代码 [MIT](LICENSE)，内置技能依上游 MIT 授权，详见[来源与许可](docs/PROVENANCE.md)及[完整上游许可](bundled/open-pstack/NOTICE.md)。

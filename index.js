@@ -34,7 +34,7 @@ export function apply(ctx) {
   // other tools and the model can use it; existing user skills are untouched.
   try { installBundledSkillsIfMissing(pluginDir) } catch {}
   const store = createStateStore(dataDir)
-  const market = createMarket({ dataDir, harnessHome })
+  const market = createMarket({ dataDir, harnessHome, userSkillsRoot: path.join(os.homedir(), '.agents', 'skills') })
   const packs = createPackStore(dataDir, { pluginDir })
   const runtime = { revision: 0 }
   // Some host upgrades (or learning presets) narrow skill-filesystem's

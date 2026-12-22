@@ -408,3 +408,58 @@ test('trash restore puts the skill back into the category it was deleted from', 
   assert.equal(after && after.categoryId, 'code-quality', '恢复后分类应还原')
   assert.equal(after && after.mode, 'manual')
 })
+
+test('install origin is recorded, cleared on delete and restored from trash', async () => {
+  const home = tmpdir()
+  const userRoot = path.join(home, '.agents', 'skills')
+  const sk = makeSkill(home, 'linked-skill', '---\nname: linked-skill\ndescription: 来自链接\n---\nbody\n')
+  const { routes, store } = makeHarness([sk], home, {
+    harnessHome: home, userSkillsRoot: userRoot,
+    appTrashDir: path.join(home, 'trash'), trashDir: path.join(home, '.Trash'),
+  })
+
+  const created = await call(routes, 'create-skill', { method: 'POST', body: { name: 'made-here', description: '本地新建' } })
+  assert.equal(created.body.ok, true)
+  assert.equal(store.load().installs['made-here'].kind, 'local', '新建技能要登记来源')
+
+  // 已登记的技能被删除时，来源记录要跟着进回收站，并在恢复时回来。
+  const state = store.load()
+  state.installs['linked-skill'] = { kind: 'repo', source: 'https://github.com/o/r', detail: '', installedAt: new Date().toISOString() }
+  store.save(state)
+
+  const del = await call(routes, 'delete-skill', { method: 'POST', body: { name: 'linked-skill' } })
+  assert.equal(del.body.ok, true)
+  assert.equal(store.load().installs['linked-skill'], undefined, '删除后应清掉来源记录')
+
+  const listed = await call(routes, 'trash-list')
+  const back = await call(routes, 'trash-restore', { method: 'POST', body: { entry: listed.body.items[0].entry } })
+  assert.equal(back.body.ok, true)
+  const after = store.load().installs['linked-skill']
+  assert.equal(after && after.kind, 'repo', '恢复后来源记录应还原')
+  assert.equal(after && after.source, 'https://github.com/o/r')
+})
+
+test('update-skill refuses skills without an updatable origin', async () => {
+  const home = tmpdir()
+  const userRoot = path.join(home, '.agents', 'skills')
+  fs.mkdirSync(userRoot, { recursive: true })
+  const sk = makeSkill(home, 'no-origin', '---\nname: no-origin\n---\nbody\n')
+  const { routes, store } = makeHarness([sk], home, {
+    harnessHome: home, userSkillsRoot: userRoot,
+    appTrashDir: path.join(home, 'trash'), trashDir: path.join(home, '.Trash'),
+  })
+
+  const none = await call(routes, 'update-skill', { method: 'POST', body: { name: 'no-origin' } })
+  assert.equal(none.body.ok, false)
+  assert.equal(none.body.code, 'NO_ORIGIN')
+
+  const state = store.load()
+  state.installs = { 'no-origin': { kind: 'local', source: '新建', installedAt: new Date().toISOString() } }
+  store.save(state)
+  const local = await call(routes, 'update-skill', { method: 'POST', body: { name: 'no-origin' } })
+  assert.equal(local.body.ok, false)
+  assert.equal(local.body.code, 'NO_UPSTREAM')
+
+  const bad = await call(routes, 'update-skill', { method: 'POST', body: { name: 'Bad Name' } })
+  assert.equal(bad.status, 400)
+})

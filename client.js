@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
       trashEmpty: () => apiCall('trash-empty', { method: 'POST', body: {} }),
       createSkill: (input) => apiCall('create-skill', { method: 'POST', body: input }),
       installSkill: (url) => apiCall('install-skill', { method: 'POST', body: { url } }),
+      updateSkill: (name) => apiCall('update-skill', { method: 'POST', body: { name } }),
     }
 
     function fmtTime(iso) {
@@ -72,6 +73,19 @@ window.__ModuleLoader__.load({
       if (n < 1024) return n + ' B'
       if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
       return (n / 1024 / 1024).toFixed(1) + ' MB'
+    }
+
+    function installLabel(record) {
+      if (!record) return ''
+      if (record.kind === 'market') return '市场 · ' + (record.source || '未知来源')
+      if (record.kind === 'repo') return '链接安装'
+      if (record.kind === 'local') return '本地新建'
+      if (record.kind === 'bundled') return '内置技能包'
+      return String(record.kind || '')
+    }
+
+    function installUpdatable(record) {
+      return !!record && (record.kind === 'market' || record.kind === 'repo')
     }
 
     function skillMatchesQuery(skill, query) {
@@ -319,6 +333,10 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'smc-name', title: s.name }, s.name),
             s.isNew ? h(Badge, { tone: 'new' }, '新') : null,
             h('span', { className: 'smc-source', title: '来源：' + (s.source || '') }, s.sourceLabel || s.source),
+            s.install ? h('span', {
+              className: 'smc-install-chip smc-install-chip--' + (s.install.kind || 'other'),
+              title: '安装来源：' + installLabel(s.install) + (s.install.installedAt ? '（' + fmtDate(s.install.installedAt) + ' 安装）' : ''),
+            }, installLabel(s.install)) : null,
             s.categoryName ? h('span', { className: 'smc-cat-chip', title: s.categoryHint || '功能场景索引' }, s.categoryName) : null
           ),
           h('span', { className: 'smc-card-switch' },
@@ -495,6 +513,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('')
       const [copyState, setCopyState] = useState('')
       const [confirmDelete, setConfirmDelete] = useState(false)
+      const [updating, setUpdating] = useState(false)
       const [deleting, setDeleting] = useState(false)
       const closeRef = useRef(null)
       const bodyRef = useRef(null)
@@ -569,6 +588,11 @@ window.__ModuleLoader__.load({
           if (props.say) props.say('复制失败：' + (e && e.message ? e.message : e), 'error')
         }
         setTimeout(() => setCopyState(''), 2200)
+      }
+      const doUpdate = async () => {
+        if (updating) return
+        setUpdating(true)
+        try { await props.onUpdateSkill(s.name) } finally { setUpdating(false) }
       }
       const askDelete = async () => {
         if (!confirmDelete) { setConfirmDelete(true); return }
@@ -661,6 +685,25 @@ window.__ModuleLoader__.load({
               detailError ? h('p', { className: 'smc-error' }, detailError) : null,
               detail ? h('pre', { className: 'smc-pre' }, detail.raw || detail.content || '（正文为空）') : h('p', { className: 'smc-muted' }, '读取中…')
             ),
+            s.install
+              ? h('div', { className: 'smc-drawer-origin' },
+                h('div', { className: 'smc-danger-copy' },
+                  h('span', { className: 'smc-danger-title' }, '安装来源'),
+                  h('span', { className: 'smc-muted' },
+                    installLabel(s.install)
+                    + (s.install.kind !== 'market' && s.install.source ? ' · ' + s.install.source : '')
+                    + (s.install.installedAt ? ' · ' + fmtDate(s.install.installedAt) + ' 安装' : '')
+                    + (s.install.updatedAt ? ' · ' + fmtDate(s.install.updatedAt) + ' 更新过' : ''))
+                ),
+                installUpdatable(s.install)
+                  ? h('button', {
+                    type: 'button', className: 'smc-btn', disabled: updating,
+                    title: '按记录的来源重新拉取并替换内容；你在简介与调用开关上的改动会保留',
+                    onClick: () => doUpdate(),
+                  }, updating ? '更新中…' : '从来源更新')
+                  : h('span', { className: 'smc-muted' }, s.install.kind === 'local' ? '本地新建，没有上游' : '随插件版本更新')
+              )
+              : null,
             h('div', { className: 'smc-drawer-danger' },
               h('div', { className: 'smc-danger-copy' },
                 h('span', { className: 'smc-danger-title' }, s.writable ? '删除技能' : '只读技能不可在此删除'),
@@ -1585,6 +1628,9 @@ window.__ModuleLoader__.load({
 .smc-detail-more[open] summary,.smc-raw-details[open] summary{color:var(--dsw-alias-label-primary);margin-bottom:8px}
 .smc-detail-more .smc-detail-attrs,.smc-raw-details .smc-pre{background:var(--dsw-alias-bg-layer-2)}
 .smc-drawer-danger{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--dsw-alias-border-l1);margin-top:4px;padding-top:12px}
+.smc-drawer-origin{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--dsw-alias-border-l1);margin-top:8px;padding-top:10px}
+.smc-install-chip{display:inline-block;font-size:10px;line-height:1.45;padding:0 5px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.smc-install-chip--market{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, var(--dsw-alias-border-l2))}
 .smc-danger-copy{display:flex;flex-direction:column;gap:2px;font-size:12px;min-width:0}
 .smc-danger-title{font-weight:650;color:var(--dsw-alias-label-primary)}
 .smc-market{padding:12px 16px 24px}
@@ -1678,6 +1724,16 @@ window.__ModuleLoader__.load({
         catch (e) { say(e.message || String(e), 'error') }
       }
 
+      const onUpdateSkill = async (name) => {
+        try {
+          const r = await api.updateSkill(name)
+          if (!r || r.ok === false) { say((r && (r.message || r.error)) || '更新失败', 'error'); return r }
+          say('已更新技能：' + name)
+          await reload(true)
+          return r
+        } catch (e) { say(e.message || String(e), 'error'); return { ok: false } }
+      }
+
       const onDeleteSkill = async (skill) => {
         try {
           const r = await api.deleteSkill(skill.name)
@@ -1726,7 +1782,7 @@ window.__ModuleLoader__.load({
         }) : null,
         tab === 'market' ? h(MarketTab, { say, reload, packs: data.packs || [] }) : null,
         tab === 'manage' ? h(ManageTab, { data, reload, say }) : null,
-        detailSkill ? h(DetailDrawer, { skill: detailSkill, categories: data.categories, onClose: () => setDetailName(null), onFieldToggle, onSetCategory, onDeleteSkill, say }) : null,
+        detailSkill ? h(DetailDrawer, { skill: detailSkill, categories: data.categories, onClose: () => setDetailName(null), onFieldToggle, onSetCategory, onDeleteSkill, onUpdateSkill, say }) : null,
         toast ? h('div', { className: 'smc-toast' + (toast.tone === 'error' ? ' smc-toast--error' : ''), role: toast.tone === 'error' ? 'alert' : 'status', 'aria-live': toast.tone === 'error' ? 'assertive' : 'polite' }, toast.text) : null
       )
     }

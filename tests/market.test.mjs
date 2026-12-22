@@ -11,7 +11,9 @@ function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'smc-market-'))
 test('market list/read/install copies from a cached index without overwriting', async () => {
   const dataDir = tmpdir()
   const harnessHome = tmpdir()
-  const market = createMarket({ dataDir, harnessHome })
+  // Installs must land in the host's user skills root; keep the test off the real one.
+  const userSkillsRoot = path.join(tmpdir(), 'skills')
+  const market = createMarket({ dataDir, harnessHome, userSkillsRoot })
   const source = MARKET_SOURCES[0]
   const repoDir = path.join(dataDir, 'market', source.dir)
   const srcDir = path.join(repoDir, 'skills', 'demo-one')
@@ -25,7 +27,7 @@ test('market list/read/install copies from a cached index without overwriting', 
 
   const r = await market.install('demo-one', source.id)
   assert.equal(r.ok, true)
-  assert.ok(fs.existsSync(path.join(harnessHome, 'skills', 'demo-one', 'SKILL.md')))
+  assert.ok(fs.existsSync(path.join(userSkillsRoot, 'demo-one', 'SKILL.md')))
   const r2 = await market.install('demo-one', source.id)
   assert.equal(r2.ok, false)
   assert.equal(r2.code, 'EXISTS')

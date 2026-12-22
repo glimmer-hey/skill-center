@@ -8,7 +8,7 @@ import {
   moveSkillToAppTrash, listAppTrash, restoreFromAppTrash, emptyAppTrash, SkillTrashError,
 } from '../lib/trash.js'
 import {
-  createLocalSkill, discoverSkills, buildSkillMarkdown, installSkillFromRepo, SkillCreateError,
+  createLocalSkill, discoverSkills, buildSkillMarkdown, installSkillFromRepo, replaceSkillDirAtomic, SkillCreateError,
 } from '../lib/skill-create.js'
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'smc-ops-')) }
@@ -142,4 +142,26 @@ test('app trash: restore refuses an entry whose origin is outside the allowed ro
   fs.mkdirSync(otherRoot, { recursive: true })
   assert.throws(() => restoreFromAppTrash(trash, entry, { allowedRoots: [otherRoot] }), /原目录不在可管理的技能目录里/)
   assert.equal(fs.existsSync(path.join(otherRoot, 'demo')), false, '不能静默挪到别的根目录')
+})
+
+test('replaceSkillDirAtomic keeps local description and switches, and backs up the old copy', () => {
+  const tmp = tmpdir()
+  const dest = path.join(tmp, 'installed', 'demo')
+  const src = path.join(tmp, 'upstream', 'demo')
+  const backupDir = path.join(tmp, 'trash')
+  fs.mkdirSync(dest, { recursive: true })
+  fs.mkdirSync(src, { recursive: true })
+  fs.writeFileSync(path.join(dest, 'SKILL.md'), '---\nname: demo\ndescription: "本地简介"\ndisable-model-invocation: true\n---\n\n旧正文\n')
+  fs.writeFileSync(path.join(src, 'SKILL.md'), '---\nname: demo\ndescription: "upstream description"\n---\n\n新正文\n')
+  fs.mkdirSync(path.join(src, 'references'), { recursive: true })
+  fs.writeFileSync(path.join(src, 'references', 'a.md'), 'ref\n')
+
+  const r = replaceSkillDirAtomic(src, dest, { backupDir })
+  const text = fs.readFileSync(path.join(dest, 'SKILL.md'), 'utf8')
+  assert.match(text, /description: "本地简介"/, '本地简介要保留')
+  assert.match(text, /disable-model-invocation: true/, '本地开关要保留')
+  assert.match(text, /新正文/, '正文应换成上游新版')
+  assert.equal(fs.existsSync(path.join(dest, 'references', 'a.md')), true, '上游新增文件要带过来')
+  assert.ok(r.backup && fs.existsSync(r.backup), '旧目录要备份而不是直接丢弃')
+  assert.equal(fs.readdirSync(backupDir).length, 1)
 })
