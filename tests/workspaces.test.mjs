@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { commonAncestor, projectRoots, skillsForRoot, localSkillNames } from '../lib/workspaces.js'
+import { commonAncestor, projectRoots, skillsForRoot, localSkillNames, projectRootOf, isolationUnits } from '../lib/workspaces.js'
 
 test('commonAncestor finds the deepest shared directory', () => {
   assert.equal(commonAncestor(['/a/b/c/d', '/a/b/c/e', '/a/b/c/f/g']), '/a/b/c')
@@ -63,4 +63,43 @@ test('localSkillNames reads both skill folders, symlinked ones included', () => 
   assert.deepEqual(localSkillNames(root, '.harness').sort(), ['linked', 'plain'],
     '软链接也算本目录专属，宿主尚未发现的技能也要数进来')
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('projectRootOf walks up to the nearest .git, like the host does', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'smc-root-'))
+  const proj = path.join(base, 'proj')
+  const deep = path.join(proj, 'sub', 'deeper')
+  fs.mkdirSync(deep, { recursive: true })
+  fs.mkdirSync(path.join(proj, '.git'))
+
+  assert.equal(projectRootOf(deep), proj, '子目录归到最近的项目根')
+  assert.equal(projectRootOf(proj), proj, '项目根本身就是根')
+  assert.equal(projectRootOf(base), '', '没有 .git 就不要往上猜')
+  assert.equal(projectRootOf('relative/path'), '', '只接受绝对路径')
+  fs.rmSync(base, { recursive: true, force: true })
+})
+
+test('isolationUnits folds workspaces into one unit per project root', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'smc-units-'))
+  const projA = path.join(base, '10-工程')
+  const projB = path.join(base, '20-研究')
+  for (const p of [projA, projB]) fs.mkdirSync(path.join(p, '.git'), { recursive: true })
+  const a1 = path.join(projA, 'skill-center')
+  const a2 = path.join(projA, 'harness-deck')
+  const b1 = path.join(projB, 'notes')
+  const solo = path.join(base, 'lonely')
+  for (const p of [a1, a2, b1, solo]) fs.mkdirSync(p, { recursive: true })
+
+  const units = isolationUnits([a1, a2, b1, solo, '', null, 'relative'])
+  const byRoot = Object.fromEntries(units.map((u) => [u.root, u]))
+
+  assert.equal(units.length, 3, '两个项目根 + 一个自身即单位')
+  assert.deepEqual(byRoot[projA].workspaces, [a2, a1].sort(), '同根下的工作区收在一起')
+  assert.equal(byRoot[projA].workspaceCount, 2)
+  assert.equal(byRoot[projA].selfOnly, false)
+  assert.equal(byRoot[solo].selfOnly, true, '没有 .git 的目录不假装有下级')
+  assert.equal(byRoot[solo].workspaceCount, 1)
+  // 项目根整段生效：落在子目录里的会话按前缀命中同一个根
+  assert.ok(a1.startsWith(byRoot[projA].root + path.sep))
+  fs.rmSync(base, { recursive: true, force: true })
 })

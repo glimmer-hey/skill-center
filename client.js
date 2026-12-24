@@ -444,6 +444,26 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Isolation is offered at two levels: the project (nearest `.git` above the
+     * workspace) and the individual workspaces inside it. The panel keeps them
+     * as one flat list of rows with a depth, so both the picker and the drawer
+     * read the same structure.
+     */
+    function isolationRows(targets) {
+      const rows = []
+      for (const unit of Array.isArray(targets) ? targets : []) {
+        if (!unit || typeof unit.root !== 'string' || !unit.root) continue
+        rows.push({ root: unit.root, label: unit.name || shortRoot(unit.root), depth: 0, kind: 'project' })
+        if (unit.selfOnly === true) continue
+        for (const ws of Array.isArray(unit.workspaces) ? unit.workspaces : []) {
+          if (!ws || ws === unit.root) continue
+          rows.push({ root: ws, label: shortRoot(ws), depth: 1, kind: 'workspace' })
+        }
+      }
+      return rows
+    }
+
+    /**
      * Does one project root see this skill? Mirrors the provider's rule so the
      * list and the batch bar agree with what a session actually gets.
      */
@@ -526,8 +546,9 @@ window.__ModuleLoader__.load({
       const [targets, setTargets] = useState(null)
       const [scopeBusy, setScopeBusy] = useState(false)
       const loadTargets = () => api.isolation()
-        .then((r) => setTargets(Array.isArray(r.targets) ? r.targets.map((t) => t.root) : []))
+        .then((r) => setTargets(Array.isArray(r.targets) ? r.targets : []))
         .catch(() => setTargets([]))
+      const targetRows = useMemo(() => isolationRows(targets), [targets])
       const saveScope = async (mode, roots) => {
         setScopeBusy(true)
         try {
@@ -676,19 +697,24 @@ window.__ModuleLoader__.load({
                 ),
                 targets === null
                   ? h('p', { className: 'smc-muted' }, '读取工作区…')
-                  : targets.length === 0
-                    ? h('p', { className: 'smc-muted' }, '没有可分配的工作区。')
-                    : h('div', { className: 'smc-iso-list' }, ...targets.map((root) => {
-                      const on = pickedRoots.includes(root)
-                      const shows = scopeSeesAt(scopeObj, root)
-                      return h('label', { key: root, className: 'smc-iso-row smc-iso-row--pick' },
+                  : targetRows.length === 0
+                    ? h('p', { className: 'smc-muted' }, '没有可分配的项目。')
+                    : h('div', { className: 'smc-iso-list' }, ...targetRows.map((row) => {
+                      const on = pickedRoots.includes(row.root)
+                      const shows = scopeSeesAt(scopeObj, row.root)
+                      return h('label', {
+                        key: row.root,
+                        className: 'smc-iso-row smc-iso-row--pick' + (row.depth > 0 ? ' smc-iso-row--child' : ''),
+                        title: row.root,
+                      },
                         h('input', {
                           type: 'checkbox',
                           checked: on,
                           disabled: scopeBusy,
-                          onChange: () => toggleRoot(root),
+                          onChange: () => toggleRoot(row.root),
                         }),
-                        h('span', { className: 'smc-iso-name', title: root }, shortRoot(root)),
+                        h('span', { className: 'smc-iso-name' }, row.label),
+                        row.depth === 0 ? h('span', { className: 'smc-iso-kind' }, '项目') : null,
                         on ? h('span', { className: 'smc-iso-tag' }, '已勾选') : null,
                         h('span', { className: 'smc-iso-tag' + (shows ? '' : ' smc-iso-tag--off') }, shows ? '可见' : '不可见')
                       )
@@ -821,8 +847,7 @@ window.__ModuleLoader__.load({
         api.isolation()
           .then((r) => {
             if (!alive) return
-            const list = ((r && r.targets) || []).map((t) => t && t.root).filter(Boolean)
-            setTargets(list)
+            setTargets(Array.isArray(r && r.targets) ? r.targets : [])
           })
           .catch(() => {})
         return () => { alive = false }
@@ -890,10 +915,16 @@ window.__ModuleLoader__.load({
         return [...map.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'zh'))
       }, [cards])
 
-      const rootOptions = useMemo(
-        () => [...targets].sort((a, b) => shortRoot(a).localeCompare(shortRoot(b), 'zh')),
+      const unitGroups = useMemo(
+        () => (Array.isArray(targets) ? targets : []).filter((t) => t && typeof t.root === 'string' && t.root),
         [targets]
       )
+      // 视角标签：选中的是项目根就显示项目名，选中的是子目录就显示目录名
+      const viewLabel = useMemo(() => {
+        if (!viewRoot) return ''
+        const unit = unitGroups.find((u) => u.root === viewRoot)
+        return unit ? (unit.name || shortRoot(viewRoot)) : shortRoot(viewRoot)
+      }, [viewRoot, unitGroups])
 
       const filtered = useMemo(() => cards.filter((s) => {
         if (!skillMatchesQuery(s, query)) return false
@@ -1061,9 +1092,14 @@ window.__ModuleLoader__.load({
               h('option', { value: 'all' }, '全部范围'),
               h('option', { value: 'global' }, '只看全局'),
               h('option', { value: 'scoped' }, '只看有限制'),
-              rootOptions.length
-                ? h('optgroup', { label: '工作区视角' },
-                  rootOptions.map((root) => h('option', { key: root, value: 'root:' + root }, '视角：' + shortRoot(root))))
+              unitGroups.length
+                ? unitGroups.map((u) => h('optgroup', { key: u.root, label: u.name || shortRoot(u.root) },
+                  h('option', { value: 'root:' + u.root }, '整个项目'),
+                  u.selfOnly === true
+                    ? null
+                    : (Array.isArray(u.workspaces) ? u.workspaces : [])
+                      .filter((ws) => ws && ws !== u.root)
+                      .map((ws) => h('option', { key: ws, value: 'root:' + ws }, '└ ' + shortRoot(ws)))))
                 : null)
           ),
           h('label', { className: 'smc-filter' },
@@ -1080,7 +1116,7 @@ window.__ModuleLoader__.load({
         viewRoot
           ? h('div', { className: 'smc-batchbar', role: 'region', 'aria-label': '工作区批量分配' },
             h('div', { className: 'smc-batch-head' },
-              h('span', { className: 'smc-batch-root', title: viewRoot }, '工作区视角 · ' + shortRoot(viewRoot)),
+              h('span', { className: 'smc-batch-root', title: viewRoot }, '范围 · ' + viewLabel),
               h('span', { className: 'smc-batch-count' }, '已选 ' + picked.size + ' / 当前 ' + filtered.length + ' 个')
             ),
             h('div', { className: 'smc-batch-actions' },
@@ -1726,6 +1762,8 @@ window.__ModuleLoader__.load({
 .smc-iso-tag--off{border-style:dashed;opacity:.72}
 .smc-btn--active{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 .smc-iso-row--pick{cursor:pointer}
+.smc-iso-row--child{padding-left:18px}
+.smc-iso-kind{font-size:10px;line-height:1.4;color:var(--dsw-alias-brand-primary);border:1px solid currentColor;border-radius:4px;padding:0 4px}
 .smc-toolbar{display:grid;grid-template-columns:minmax(160px,1fr) repeat(4,minmax(110px,152px)) auto;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
 .smc-toolbar-search{min-width:0;width:100%}
 .smc-filter{display:flex;align-items:center;gap:4px;min-width:0}
