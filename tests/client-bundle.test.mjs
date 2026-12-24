@@ -36,11 +36,12 @@ test('clickable modules breathe instead of using a dashed border', () => {
   assert.doesNotMatch(source, /\.smc-kpi--click\{[^}]*border-style:dashed/)
 })
 
-test('skill management page only manages deletions: categories are fully automatic', () => {
-  const manage = source.slice(source.indexOf('function ManageTab(props)'))
-  const body = manage.slice(0, manage.indexOf('function MarketTab(props)'))
-  assert.match(body, /'aria-label': '回收站'/)
-  assert.doesNotMatch(body, /'aria-label': '分类管理'/, '分类管理已移除')
+test('single page: trash is a modal, categories stay automatic', () => {
+  assert.equal(source.includes('function ManageTab'), false, '旧的管理页已并入单页')
+  assert.doesNotMatch(source, /smc-tabs/, '不再有页签')
+  assert.match(source, /title: '回收站'/, '回收站以浮层出现')
+  assert.match(source, /h\(TrashPanel, \{ say, onDone/, '回收站复用原面板')
+  assert.doesNotMatch(source, /'aria-label': '分类管理'/, '分类管理已移除')
   assert.doesNotMatch(source, /function CategoryAdminTab/, '不应再有分类管理组件')
   assert.doesNotMatch(source, /api\.setCategory|api\.categories/, '不应再有分类写接口调用')
 })

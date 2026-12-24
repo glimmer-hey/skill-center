@@ -172,6 +172,30 @@ window.__ModuleLoader__.load({
       return { data, error, loading, reload }
     }
 
+    function MenuButton(props) {
+      const [open, setOpen] = useState(false)
+      const ref = useRef(null)
+      useEffect(() => {
+        if (!open) return
+        const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+        document.addEventListener('mousedown', onDoc)
+        return () => document.removeEventListener('mousedown', onDoc)
+      }, [open])
+      return h('div', { className: 'smc-menu', ref },
+        h('button', {
+          type: 'button', className: 'smc-menu-btn',
+          'aria-haspopup': 'menu', 'aria-expanded': open,
+          onClick: () => setOpen((v) => !v),
+        }, props.label, h('span', { className: 'smc-menu-caret', 'aria-hidden': true }, '▾')),
+        open ? h('div', { className: 'smc-menu-list', role: 'menu' },
+          props.items.map((it) => h('button', {
+            key: it.label, type: 'button', role: 'menuitem', className: 'smc-menu-item',
+            onClick: () => { setOpen(false); it.onClick() },
+          }, it.label))
+        ) : null
+      )
+    }
+
     function Switch(props) {
       const checked = !!props.checked
       const mixed = !!props.mixed
@@ -199,51 +223,6 @@ window.__ModuleLoader__.load({
           h('div', { className: 'smc-kpi-label' }, props.label)),
         props.children ? h('div', { className: 'smc-kpi-side' }, props.children) : null)
     }
-
-    function KpiAction(props) {
-      const hasValue = props.value !== undefined && props.value !== null
-      return h('button', {
-        type: 'button',
-        className: 'smc-kpi smc-kpi--click' + (hasValue ? ' smc-kpi--value' : ''),
-        title: props.hint || props.label,
-        onClick: props.onClick,
-        disabled: !!props.disabled,
-      },
-        h('div', { className: 'smc-kpi-main' },
-          hasValue
-            ? h('div', { className: 'smc-kpi-value' },
-              props.glyph ? h('span', { className: 'smc-kpi-inline-icon', 'aria-hidden': 'true' }, props.glyph) : null,
-              String(props.value))
-            : h('div', { className: 'smc-kpi-action-icon', 'aria-hidden': 'true' }, props.glyph || '＋'),
-          h('div', { className: 'smc-kpi-label' }, props.label)
-        ),
-        props.corner ? h('span', { className: 'smc-kpi-corner' }, props.corner) : null
-      )
-    }
-
-    const CATEGORY_VISUAL = {
-      requirements: { glyph: 'design', label: '需求澄清与方案设计', steps: ['澄清目标', '比较方案', '确认取舍'] },
-      'principle-design': { glyph: 'design', label: '原则 · 设计与建模', steps: ['厘清边界', '建立模型', '按原则取舍'] },
-      'principle-verify': { glyph: 'review', label: '原则 · 验证与排障', steps: ['写下断言', '运行验证', '追到根因'] },
-      'principle-discipline': { glyph: 'memory', label: '原则 · 精简与协作', steps: ['先删再加', '写成结构', '小步协作'] },
-      'code-comprehension': { glyph: 'research', label: '代码理解与架构', steps: ['读懂代码', '画出边界', '讲清设计'] },
-      'code-quality': { glyph: 'code', label: '编码规范与清理', steps: ['发现噪音', '改成约束', '删掉多余'] },
-      review: { glyph: 'review', label: '审查与评估', steps: ['收集变更', '审查缺陷', '给出结论'] },
-      testing: { glyph: 'review', label: '测试与验证', steps: ['准备用例', '执行校验', '输出结论'] },
-      debugging: { glyph: 'research', label: '调试与性能诊断', steps: ['采集证据', '定位瓶颈', '验证修复'] },
-      'git-pr': { glyph: 'workflow', label: 'Git 与 PR 协作', steps: ['检查分支', '处理改动', '验证合并'] },
-      writing: { glyph: 'docs', label: '写作与表达优化', steps: ['明确读者', '组织内容', '润色交付'] },
-      'progress-recovery': { glyph: 'workflow', label: '进度汇报与会话恢复', steps: ['收集进展', '标出待决', '给出下一步'] },
-      'memory-learning': { glyph: 'memory', label: '记忆与经验沉淀', steps: ['提取经验', '沉淀结构', '按需复用'] },
-      'workflow-orchestration': { glyph: 'workflow', label: '工作流与多代理协作', steps: ['拆解任务', '分派子代理', '汇总验证'] },
-      'skill-config': { glyph: 'generic', label: '技能导航与配置', steps: ['找到技能', '配置模型', '验证生效'] },
-      'plugins-pages': { glyph: 'generic', label: '插件、页面与技能市场', steps: ['确认插件', '搭建页面', '验证产物'] },
-      'office-docs': { glyph: 'docs', label: '办公文档与文件处理', steps: ['读取文件', '处理内容', '导出结果'] },
-      design: { glyph: 'design', label: '设计与视觉呈现', steps: ['选择风格', '生成版式', '导出成品'] },
-      'tools-automation': { glyph: 'workflow', label: '工具与浏览器自动化', steps: ['接入工具', '执行操作', '回读结果'] },
-      other: { glyph: 'generic', label: '通用技能', steps: ['读取输入', '执行技能', '产出结果'] },
-    }
-    const FALLBACK_VISUAL = { glyph: 'generic', label: '通用技能', steps: ['读取输入', '执行技能', '产出结果'] }
 
     function pickVisual(skill) {
       return CATEGORY_VISUAL[skill.categoryId] || { ...FALLBACK_VISUAL, label: skill.categoryName || '通用技能' }
@@ -387,10 +366,11 @@ window.__ModuleLoader__.load({
 
     function TierReadonly(props) {
       const t = foreignTierOf(props.skill)
+      // 一句话区分「谁能改」：不可控技能不再显示四档词汇，避免和下拉混在一起。
       return h('span', {
-        className: 'smc-tier-ro smc-tier-ro--' + t.key,
-        title: '由宿主或所属插件提供，本插件不能修改。当前：' + t.note,
-      }, t.label)
+        className: 'smc-tier-ro',
+        title: '由宿主或所属插件提供，本插件不能修改。实际状态：' + t.label + '（' + t.note + '）',
+      }, '宿主管理')
     }
 
     /** Last two segments, enough to tell workspaces apart in a narrow drawer. */
@@ -713,6 +693,7 @@ window.__ModuleLoader__.load({
       const [sourceFilter, setSourceFilter] = useState('all')
       const [scopeFilter, setScopeFilter] = useState('all')
       const [stateFilter, setStateFilter] = useState('all')
+      const [filtersOpen, setFiltersOpen] = useState(false)
 
       const onScan = async () => {
         if (scanBusy) return
@@ -794,24 +775,23 @@ window.__ModuleLoader__.load({
           ),
           // 动作不是筛选：它们产出新技能或刷新数据，放统计右侧，与筛选栏分开。
           h('div', { className: 'smc-actions', role: 'group', 'aria-label': '技能操作' },
-            h(KpiAction, {
-              glyph: '↻',
-              label: scanBusy ? '扫描中…' : '重新扫描',
-              hint: '点一下扫描技能目录并刷新数据，看有没有新装的技能',
-              corner: d.newCount > 0 ? '+' + d.newCount + ' 新增' : null,
-              onClick: onScan,
-              disabled: scanBusy,
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--ghost', disabled: scanBusy,
+              onClick: onScan, title: '扫描技能目录并刷新数据',
+            }, scanBusy ? '扫描中…' : (d.newCount > 0 ? '重新扫描 +' + d.newCount : '重新扫描')),
+            h(MenuButton, {
+              label: '添加技能',
+              items: [
+                { label: '新建技能', onClick: () => setPanel('create') },
+                { label: '从链接安装', onClick: () => setPanel('install') },
+                { label: '浏览技能市场', onClick: () => props.onOpenMarket?.() },
+              ],
             }),
-            h(KpiAction, {
-              glyph: '＋', label: '新建技能',
-              hint: '填名称、简介、正文，直接写进用户技能目录',
-              onClick: () => setPanel('create'),
-            }),
-            h(KpiAction, {
-              glyph: '↓', label: '从链接安装',
-              hint: '填 https 仓库地址，把仓库里的技能装进来',
-              onClick: () => setPanel('install'),
-            })
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--ghost',
+              onClick: () => props.onOpenTrash?.(),
+              title: '回收站：删除的技能在这里，可恢复',
+            }, '回收站')
           )
         ),
         panel === 'create'
@@ -840,28 +820,34 @@ window.__ModuleLoader__.load({
               h('option', { value: 'all' }, '全部分类'),
               (d.categories || []).map((c) => h('option', { key: c.id, value: c.id }, c.name)))
           ),
-          h('label', { className: 'smc-filter' },
+          h('button', {
+            type: 'button',
+            className: 'smc-btn smc-btn--ghost smc-filter-toggle',
+            'aria-expanded': filtersOpen,
+            onClick: () => setFiltersOpen((v) => !v),
+          }, filtersOpen ? '收起筛选' : '筛选'),
+          filtersOpen ? h('label', { className: 'smc-filter' },
             h('span', { className: 'smc-filter-label' }, '来源'),
             h('select', { className: 'smc-select', value: sourceFilter, onChange: (e) => setSourceFilter(e.target.value), 'aria-label': '按来源筛选' },
               h('option', { value: 'all' }, '全部来源'),
               sourceOptions.map(([value, label]) => h('option', { key: value, value }, label)))
-          ),
-          h('label', { className: 'smc-filter' },
+          ) : null,
+          filtersOpen ? h('label', { className: 'smc-filter' },
             h('span', { className: 'smc-filter-label' }, '可见范围'),
             h('select', { className: 'smc-select', value: scopeFilter, onChange: (e) => setScopeFilter(e.target.value), 'aria-label': '按可见范围筛选' },
               h('option', { value: 'all' }, '全部范围'),
               h('option', { value: 'global' }, '仅全局'),
               h('option', { value: 'scoped' }, '仅限定'),
               scopeRoots.map((root) => h('option', { key: root, value: 'root:' + root }, shortRoot(root))))
-          ),
-          h('label', { className: 'smc-filter' },
+          ) : null,
+          filtersOpen ? h('label', { className: 'smc-filter' },
             h('span', { className: 'smc-filter-label' }, '状态'),
             h('select', { className: 'smc-select', value: stateFilter, onChange: (e) => setStateFilter(e.target.value), 'aria-label': '按状态筛选' },
               h('option', { value: 'all' }, '全部状态'),
               h('option', { value: 'on' }, '模型可调用'),
               h('option', { value: 'off' }, '模型不可调用'),
               h('option', { value: 'new' }, '新发现'))
-          ),
+          ) : null,
           anyFilter ? h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: resetFilters }, '清空筛选') : null,
           h('span', { className: 'smc-toolbar-count' }, anyFilter ? '共 ' + filtered.length + ' / ' + d.total + ' 个' : '共 ' + d.total + ' 个')
         ),
@@ -1069,14 +1055,6 @@ window.__ModuleLoader__.load({
     }
 
     // Categories are fully automatic now: this page only manages deletions.
-    function ManageTab(props) {
-      return h('div', { className: 'smc-manage' },
-        h('section', { className: 'smc-manage-block', 'aria-label': '回收站' },
-          h(TrashPanel, { say: props.say, onDone: props.reload })
-        )
-      )
-    }
-
     function MarketTab(props) {
       const [status, setStatus] = useState(null)
       const [activeId, setActiveId] = useState('')
@@ -1227,14 +1205,10 @@ window.__ModuleLoader__.load({
 .smc-title{font-size:18px;line-height:1.25;margin:0;font-weight:650}
 .smc-sub{color:var(--dsw-alias-label-secondary);font-size:12px;margin-top:2px}
 .smc-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.smc-tabs{display:flex;gap:4px;margin-top:8px}
-.smc-tab{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;padding:6px 10px;border-radius:6px;cursor:pointer}
-.smc-tab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.smc-tab--active{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}
 .smc-overview{padding:12px 16px 24px}
 .smc-topline{display:flex;align-items:stretch;gap:10px;margin:6px 0 10px}
 .smc-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1 1 auto}
-.smc-actions{display:flex;gap:8px;flex:0 0 auto}
+.smc-actions{display:flex;gap:8px;flex:0 0 auto;align-items:center}
 .smc-kpi{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;min-height:52px;box-sizing:border-box;text-align:center}
 .smc-kpi-main{display:flex;flex-direction:column;gap:1px;min-width:0;align-items:center}
 .smc-kpi-value{font-size:18px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}
@@ -1285,7 +1259,7 @@ window.__ModuleLoader__.load({
 .smc-trash-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .smc-trash-sub{color:var(--dsw-alias-label-secondary);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .smc-check-row{display:flex;align-items:center;gap:6px;font-size:13px}
-.smc-input:focus-visible,.smc-select:focus-visible,.smc-btn:focus-visible,.smc-switch:focus-visible,.smc-card:focus-visible,.smc-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.smc-input:focus-visible,.smc-select:focus-visible,.smc-btn:focus-visible,.smc-switch:focus-visible,.smc-card:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .smc-input--wide{min-width:220px;flex:1}
 .smc-select{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:6px;padding:4px 6px;font:inherit;max-width:100%}
 .smc-select:disabled{opacity:.56;cursor:not-allowed}
@@ -1468,7 +1442,8 @@ window.__ModuleLoader__.load({
 
     function App(props) {
       const { data, error, loading, reload } = useCenterData()
-      const [tab, setTab] = useState('overview')
+      const [showMarket, setShowMarket] = useState(false)
+      const [showTrash, setShowTrash] = useState(false)
       const [detailName, setDetailName] = useState(null)
       const [busyName, setBusyName] = useState('')
       const [masterBusy, setMasterBusy] = useState('')
@@ -1546,20 +1521,17 @@ window.__ModuleLoader__.load({
               h('div', { className: 'smc-sub' }, '已发现 ' + data.total + ' 个技能 · ' + data.categories.length + ' 个分类 · 更新 ' + fmtTime(data.generatedAt) + (error ? ' · ' + error : ''))
             ),
           ),
-          h('div', { className: 'smc-tabs', role: 'tablist' },
-            [['overview', '技能总览'], ['market', '技能市场'], ['manage', '技能管理']].map(([t, label]) => h('button', {
-              key: t, type: 'button', role: 'tab', 'aria-selected': tab === t,
-              className: 'smc-tab' + (tab === t ? ' smc-tab--active' : ''),
-              onClick: () => setTab(t),
-            }, label))
-          )
         ),
-        tab === 'overview' ? h(OverviewTab, {
+        h(OverviewTab, {
           data, busyName, masterBusy,
           onOpen: setDetailName, onSetTier, onMaster, say, onReload: () => reload(true),
-        }) : null,
-        tab === 'market' ? h(MarketTab, { say, reload, packs: data.packs || [] }) : null,
-        tab === 'manage' ? h(ManageTab, { data, reload, say }) : null,
+          onOpenMarket: () => setShowMarket(true),
+          onOpenTrash: () => setShowTrash(true),
+        }),
+        showMarket ? h(Modal, { title: '技能市场', onClose: () => setShowMarket(false) },
+          h(MarketTab, { say, reload, packs: data.packs || [] })) : null,
+        showTrash ? h(Modal, { title: '回收站', onClose: () => setShowTrash(false) },
+          h(TrashPanel, { say, onDone: () => reload(true) })) : null,
         detailSkill ? h(DetailDrawer, { skill: detailSkill, categories: data.categories, onClose: () => setDetailName(null), onSetTier, onDeleteSkill, onUpdateSkill, say, onReload: () => reload(true) }) : null,
         toast ? h('div', { className: 'smc-toast' + (toast.tone === 'error' ? ' smc-toast--error' : ''), role: toast.tone === 'error' ? 'alert' : 'status', 'aria-live': toast.tone === 'error' ? 'assertive' : 'polite' }, toast.text) : null
       )
