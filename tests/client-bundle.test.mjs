@@ -16,11 +16,18 @@ test('every component referenced by h(...) is defined in the bundle', () => {
   assert.deepEqual(missing, [], '这些组件被引用但没有定义：' + missing.join(', '))
 })
 
-test('overview KPI row stays one row regardless of viewport width', () => {
-  const base = /\.smc-kpis\{[^}]*grid-template-columns:repeat\(6,/.test(source)
-  assert.equal(base, true, '.smc-kpis 应为六列')
-  const overrides = [...source.matchAll(/@media[^{]*\{[^}]*\.smc-kpis[^}]*\}/g)]
+test('stats and actions share one row; filters stay separate', () => {
+  const src = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
+  // 统计四格一行，动作组在同排右侧；两者都不随视口宽度改变列数。
+  assert.match(src, /\.smc-kpis\{[^}]*grid-template-columns:repeat\(4,/)
+  assert.match(src, /\.smc-topline\{[^}]*display:flex/)
+  assert.match(src, /\.smc-actions\{[^}]*display:flex/)
+  const overrides = [...src.matchAll(/@media[^{]*\{[^}]*\.smc-kpis[^}]*\}/g)]
   assert.deepEqual(overrides, [], '不应有媒体查询改写 .smc-kpis 的列数')
+  // 产生新技能的动作不能出现在筛选栏里
+  const toolbar = src.slice(src.indexOf("className: 'smc-toolbar'"), src.indexOf("className: 'smc-content"))
+  assert.equal(toolbar.includes('从链接安装'), false, '安装入口属于动作，不属于筛选')
+  assert.equal(toolbar.includes('新建技能'), false, '新建入口属于动作，不属于筛选')
 })
 
 test('clickable modules breathe instead of using a dashed border', () => {

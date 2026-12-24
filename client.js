@@ -785,24 +785,34 @@ window.__ModuleLoader__.load({
         d.complete === false ? h('div', { className: 'smc-banner smc-banner--warn' }, '技能目录尚未完整，显示的可能是部分结果，稍后会自动重试。') : null,
         d.newCount > 0 ? h('div', { className: 'smc-banner smc-banner--new' },
           '新发现 ' + d.newCount + ' 个技能：' + cards.filter((s) => s.isNew).map((s) => s.name).join('、')) : null,
-        h('div', { className: 'smc-kpis' },
-          h(Kpi, { value: d.total, label: '技能总数' }),
-          h(Kpi, { value: onCount, label: '模型可调用' }),
-          h(Kpi, { value: offCount, label: '模型不可调用' }),
-          h(Kpi, { value: scopedCount, label: '限定工作区' }),
-          h(KpiAction, {
-            glyph: '↻',
-            label: scanBusy ? '扫描中…' : '重新扫描',
-            hint: '点一下扫描技能目录并刷新数据，看有没有新装的技能',
-            corner: d.newCount > 0 ? '+' + d.newCount + ' 新增' : null,
-            onClick: onScan,
-            disabled: scanBusy,
-          }),
-          h(KpiAction, {
-            glyph: '＋', label: '新建技能',
-            hint: '填名称、简介、正文，直接写进用户技能目录',
-            onClick: () => setPanel('create'),
-          }),
+        h('div', { className: 'smc-topline' },
+          h('div', { className: 'smc-kpis' },
+            h(Kpi, { value: d.total, label: '技能总数' }),
+            h(Kpi, { value: onCount, label: '模型可调用' }),
+            h(Kpi, { value: offCount, label: '模型不可调用' }),
+            h(Kpi, { value: scopedCount, label: '限定工作区' })
+          ),
+          // 动作不是筛选：它们产出新技能或刷新数据，放统计右侧，与筛选栏分开。
+          h('div', { className: 'smc-actions', role: 'group', 'aria-label': '技能操作' },
+            h(KpiAction, {
+              glyph: '↻',
+              label: scanBusy ? '扫描中…' : '重新扫描',
+              hint: '点一下扫描技能目录并刷新数据，看有没有新装的技能',
+              corner: d.newCount > 0 ? '+' + d.newCount + ' 新增' : null,
+              onClick: onScan,
+              disabled: scanBusy,
+            }),
+            h(KpiAction, {
+              glyph: '＋', label: '新建技能',
+              hint: '填名称、简介、正文，直接写进用户技能目录',
+              onClick: () => setPanel('create'),
+            }),
+            h(KpiAction, {
+              glyph: '↓', label: '从链接安装',
+              hint: '填 https 仓库地址，把仓库里的技能装进来',
+              onClick: () => setPanel('install'),
+            })
+          )
         ),
         panel === 'create'
           ? h(CreateSkillModal, {
@@ -853,7 +863,6 @@ window.__ModuleLoader__.load({
               h('option', { value: 'new' }, '新发现'))
           ),
           anyFilter ? h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: resetFilters }, '清空筛选') : null,
-          h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: () => setPanel('install') }, '从链接安装'),
           h('span', { className: 'smc-toolbar-count' }, anyFilter ? '共 ' + filtered.length + ' / ' + d.total + ' 个' : '共 ' + d.total + ' 个')
         ),
         h(UsageNotes, null),
@@ -1223,7 +1232,9 @@ window.__ModuleLoader__.load({
 .smc-tab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .smc-tab--active{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}
 .smc-overview{padding:12px 16px 24px}
-.smc-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:6px 0 10px}
+.smc-topline{display:flex;align-items:stretch;gap:10px;margin:6px 0 10px}
+.smc-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1 1 auto}
+.smc-actions{display:flex;gap:8px;flex:0 0 auto}
 .smc-kpi{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;min-height:52px;box-sizing:border-box;text-align:center}
 .smc-kpi-main{display:flex;flex-direction:column;gap:1px;min-width:0;align-items:center}
 .smc-kpi-value{font-size:18px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}
