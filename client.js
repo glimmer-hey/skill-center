@@ -118,29 +118,8 @@ window.__ModuleLoader__.load({
 
     // Summaries are computed from the complete membership in the API snapshot.
     // The visible/filtered cards are deliberately NOT passed into this helper.
-    function switchState(node) {
-      const state = node?.state || (node?.count > 0 && node.onCount === node.count ? 'all-on' : node?.onCount > 0 ? 'mixed' : 'all-off')
-      return {
-        state,
-        editable: node?.writableCount ?? 0,
-        allOn: state === 'all-on',
-        mixed: state === 'mixed',
-      }
-    }
 
-    function switchStatusText(node) {
-      if (!node) return ''
-      if (node.state === 'read-only') return '只读 · 模型可调用 ' + node.onCount + ' / 共 ' + node.count
-      const counts = node.onCount + ' 模型可调用 / ' + node.offCount + ' 不可调用'
-      return counts
-    }
 
-    function groupStatusText(node) {
-      if (!node) return ''
-      const label = node.state === 'all-on' ? '开' : node.state === 'all-off' ? '关'
-        : node.state === 'mixed' ? '部分开启' : node.state === 'read-only' ? '只读' : '无技能'
-      return '模型可调用：' + label + '（' + node.onCount + ' 开 / ' + node.offCount + ' 关）'
-    }
 
     function useCenterData() {
       const [data, setData] = useState(null)
@@ -325,7 +304,6 @@ window.__ModuleLoader__.load({
       { key: 'on', label: '开启', hint: '模型自动调用，也可手动点' },
       { key: 'name-only', label: '只露名字', hint: '模型只见名字不占上下文，仍可手动点' },
       { key: 'user-only', label: '只给用户', hint: '不进模型技能目录，只有手动点才加载' },
-      { key: 'ask', label: '先问', hint: '模型可以调，但加载前先确认一次' },
       { key: 'off', label: '关闭', hint: '模型和用户都不能用' },
     ]
 
@@ -389,7 +367,7 @@ window.__ModuleLoader__.load({
             s.sourceGroup ? h('span', { className: 'smc-attr' }, '归属 ' + s.sourceGroup.level1Name + ' › ' + s.sourceGroup.level2Name) : null,
             h('span', { className: 'smc-attr' }, '简介 ' + s.charCount + ' 字'),
             h('span', { className: 'smc-attr' }, typeof s.byteCount === 'number' ? '全文 ' + fmtBytes(s.byteCount) + ' · ≈' + s.tokenEstimate + ' token' : '无本地正文'),
-            h('span', { className: 'smc-attr' }, mode.label)
+            s.tier === null || s.tier === undefined ? h('span', { className: 'smc-attr' }, mode.label) : null
           ),
           h('span', { className: 'smc-card-more' }, '详情 ›')
         )
@@ -398,111 +376,6 @@ window.__ModuleLoader__.load({
 
     // Project isolation: one block per top-level folder, listing the skills that
     // folder's workspaces can see. Paths come from the host, never hard-coded.
-    function ProjectSection(props) {
-      const roots = props.roots || []
-      if (!roots.length) {
-        return h('div', { className: 'smc-empty' }, '没有检测到宿主工作区记录。打开过的工作区会自动出现在这里。')
-      }
-      return roots.map((r) => {
-        const cards = (props.skills || []).filter((s) => r.names && r.names.includes(s.name))
-        return h('section', { id: 'smc-project-' + r.id, className: 'smc-group', key: r.id },
-          h('div', { className: 'smc-group-head' },
-            h('h2', { className: 'smc-group-name', title: r.path }, r.name),
-            h('span', { className: 'smc-group-hint' }, r.workspaceCount + ' 个工作区' + (r.localCount ? ' · 本目录专属 ' + r.localCount + ' 个' : '')),
-            h('span', { className: 'smc-count' }, props.filterActive ? cards.length + ' / ' + r.count + ' 个' : r.count + ' 个'),
-            h('span', { className: 'smc-count' }, r.onCount + ' 个模型可调用 / ' + r.offCount + ' 个不可调用')
-          ),
-          cards.length === 0
-            ? h('div', { className: 'smc-index-hint' }, '没有可见技能。检查该工作区是否还能读到技能目录。')
-            : h(SkillGrid, {
-              id: 'smc-grid-project-' + r.id, cards,
-              renderCard: (s) => h(SkillCard, {
-                key: s.name, skill: s, busy: props.busyName, onOpen: props.onOpen, onSetTier: props.onSetTier,
-              }),
-            })
-        )
-      })
-    }
-
-    // A shared switch control. A read-only switch stays visible,
-    // keeps its real on/off/mixed state, and is disabled. No hover-only state.
-    function MasterSwitch({ node, label, title, disabled, loading, onToggle }) {
-      const state = node?.state
-      return h(Switch, {
-        checked: node?.onCount > 0 && node?.offCount === 0,
-        mixed: state === 'mixed',
-        disabled: state === 'read-only' || state === 'empty' || !!disabled,
-        loading: !!loading,
-        label: label + ' 的总开关',
-        title: state === 'read-only' ? '该分组只有只读技能：显示真实开关状态，不能修改。'
-          : state === 'empty' ? '该分组没有技能。'
-            : title,
-        onChange: () => onToggle(!(node?.onCount === node?.count)),
-      })
-    }
-
-    function SourceGroupSection(props) {
-      const node = props.node
-      const allCards = props.allCards || []
-      // Only the open-pstack middle groups own folding. Both the whole header
-      // row and its keyboard-focusable heading toggle the same local state;
-      // nested switches stop propagation, so changing invocation never folds it.
-      const renderCard = (s) => h(SkillCard, {
-        key: s.name, skill: s, busy: props.busyName, onOpen: props.onOpen, onSetTier: props.onSetTier,
-      })
-      const shown = node.children.filter((c) => (c.visibleCards || []).length > 0)
-      return h('section', { id: 'smc-source-' + node.id, className: 'smc-group smc-source-group' },
-        h('div', { className: 'smc-group-head smc-source-head' },
-          h('h2', { className: 'smc-group-name' }, node.name),
-          node.hint ? h('span', { className: 'smc-group-hint' }, node.hint) : null,
-          h('span', { className: 'smc-count' }, node.count + ' 个'),
-          h('span', { className: 'smc-count' }, switchStatusText(node)),
-          h('span', { className: 'smc-group-master' },
-            h('span', { className: 'smc-master-label' }, '总开关'),
-            h('span', { className: 'smc-master-status' }, groupStatusText(node)),
-            h(MasterSwitch, {
-              node, label: '来源 ' + node.name,
-              title: '一键开关该来源全部可写成员（不受当前搜索或筛选影响）',
-              disabled: !!props.masterBusy || !!props.busyName, loading: props.masterBusy === node.id,
-              onToggle: (on) => props.onMaster({ indexMode: 'source', level1Id: node.id }, on),
-            })
-          )
-        ),
-        h('div', { className: 'smc-source-children' },
-          shown.map((child) => {
-            const visibleChildCards = child.visibleCards || []
-            if (visibleChildCards.length === 0) return null
-            const bodyId = 'smc-source-body-' + child.id
-            return h('div', { key: child.id, id: 'smc-source-' + child.id, className: 'smc-source-child' },
-              h('div', { className: 'smc-source-child-head' },
-                h('div', { className: 'smc-source-child-title' },
-                  h('h3', { className: 'smc-source-child-name' }, child.name),
-                  child.hint ? h('span', { className: 'smc-source-child-hint' }, child.hint) : null
-                ),
-                h('span', { className: 'smc-count' }, child.count + ' 个'),
-                h('span', { className: 'smc-count' }, switchStatusText(child)),
-                h('span', { className: 'smc-group-master' },
-                  h('span', { className: 'smc-master-label' }, '总开关'),
-                  h('span', { className: 'smc-master-status' }, groupStatusText(child)),
-                  h(MasterSwitch, {
-                    node: child, label: child.name,
-                    title: '一键开关该分组全部可写成员（不受当前搜索或筛选影响）',
-                    disabled: !!props.masterBusy || !!props.busyName, loading: props.masterBusy === child.id,
-                    onToggle: (on) => props.onMaster({ indexMode: 'source', level1Id: node.id, leafKey: child.id }, on),
-                  })
-                )
-              ),
-              h(SkillGrid, { id: bodyId, cards: visibleChildCards, renderCard }))
-          })
-        )
-      )
-    }
-
-    /**
-     * Read-only tier for skills another provider owns: bundled, runtime and
-     * third-party plugins. This plugin cannot change them, so it reports what
-     * is actually in effect instead of offering a switch that would not work.
-     */
     function foreignTierOf(skill) {
       const model = skill.modelInvocable !== false
       const user = skill.userInvocable !== false
@@ -835,6 +708,12 @@ window.__ModuleLoader__.load({
       const d = props.data
       const [scanBusy, setScanBusy] = useState(false)
       const [panel, setPanel] = useState(null)
+      const [query, setQuery] = useState('')
+      const [categoryFilter, setCategoryFilter] = useState('all')
+      const [sourceFilter, setSourceFilter] = useState('all')
+      const [scopeFilter, setScopeFilter] = useState('all')
+      const [stateFilter, setStateFilter] = useState('all')
+
       const onScan = async () => {
         if (scanBusy) return
         setScanBusy(true)
@@ -844,171 +723,76 @@ window.__ModuleLoader__.load({
           props.onReload?.()
         } catch (e) { props.say?.(e.message || String(e), 'error') } finally { setScanBusy(false) }
       }
-      const [query, setQuery] = useState('')
-      const [stateFilter, setStateFilter] = useState('all')
-      // The management page opens by source hierarchy on every mount.
-      const [indexMode, setIndexMode] = useState('source')
-      const [selectedGroup, setSelectedGroup] = useState('all')
-      const [pendingScroll, setPendingScroll] = useState(null)
 
-      useEffect(() => {
-        if (!pendingScroll) return
-        const raf = window.requestAnimationFrame(() => {
-          const list = document.getElementById('smc-cat-all')
-          if (list && pendingScroll.targetId === 'smc-cat-all') {
-            try { list.scrollTo({ top: 0, behavior: 'smooth' }) } catch { list.scrollTop = 0 }
-          } else {
-            const el = list ? list.querySelector('#' + pendingScroll.targetId.replace(/"/g, '')) : null
-            if (list && el) {
-              // Scroll only the list box; the page itself must never move.
-              const top = list.getBoundingClientRect().top
-              const offset = el.getBoundingClientRect().top - top + list.scrollTop - 8
-              const dest = Math.max(0, Math.ceil(offset))
-              try { list.scrollTo({ top: dest, behavior: 'smooth' }) } catch { list.scrollTop = dest }
-            }
-          }
-          try { history.replaceState(null, '', pendingScroll.hash) } catch {}
-          setPendingScroll(null)
-        })
-        return () => window.cancelAnimationFrame(raf)
-      }, [pendingScroll])
+      const cards = d.skills || []
+      const onCount = cards.filter((s) => s.modelInvocable).length
+      const offCount = d.total - onCount
+      const scopedCount = cards.filter((s) => s.scope && s.scope.mode === 'scoped').length
 
-      // Size the list to the space actually left below it, so the last card is
-      // never cut by the window edge, whatever the header above wraps to.
-      useEffect(() => {
-        const fit = () => {
-          const list = document.getElementById('smc-cat-all')
-          if (!list) return
-          const top = list.getBoundingClientRect().top
-          const avail = Math.max(240, window.innerHeight - top - 28)
-          list.style.maxHeight = avail + 'px'
+      const sourceOptions = useMemo(() => {
+        const map = new Map()
+        for (const s of cards) if (!map.has(s.source)) map.set(s.source, s.sourceLabel || s.source)
+        return [...map.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'zh'))
+      }, [cards])
+
+      const scopeRoots = useMemo(() => {
+        const set = new Set()
+        for (const s of cards) {
+          if (s.scope && s.scope.mode === 'scoped') for (const r of s.scope.roots) set.add(r)
         }
-        fit()
-        window.addEventListener('resize', fit)
-        return () => window.removeEventListener('resize', fit)
-      }, [])
+        return [...set].sort((a, b) => shortRoot(a).localeCompare(shortRoot(b), 'zh'))
+      }, [cards])
 
-      const filtered = useMemo(() => d.skills.filter((s) => {
+      const filtered = useMemo(() => cards.filter((s) => {
         if (!skillMatchesQuery(s, query)) return false
+        if (categoryFilter !== 'all' && (s.categoryId || 'other') !== categoryFilter) return false
+        if (sourceFilter !== 'all' && s.source !== sourceFilter) return false
+        const scoped = !!(s.scope && s.scope.mode === 'scoped')
+        if (scopeFilter === 'global' && scoped) return false
+        if (scopeFilter === 'scoped' && !scoped) return false
+        if (scopeFilter.indexOf('root:') === 0 && !(scoped && s.scope.roots.indexOf(scopeFilter.slice(5)) !== -1)) return false
         if (stateFilter === 'on' && !s.modelInvocable) return false
         if (stateFilter === 'off' && s.modelInvocable) return false
         if (stateFilter === 'new' && !s.isNew) return false
         return true
-      }), [d.skills, query, stateFilter])
+      }), [cards, query, categoryFilter, sourceFilter, scopeFilter, stateFilter])
 
-      const byCat = new Map()
-      for (const s of filtered) {
-        const id = s.categoryId || 'other'
-        if (!byCat.has(id)) byCat.set(id, [])
-        byCat.get(id).push(s)
-      }
-      const sourceNodes = indexMode === 'source'
-        ? (d.sourceIndex || []).map((node) => {
-          const nodeVisible = filtered.filter((s) => s.sourceGroup && s.sourceGroup.level1Id === node.id)
-          const children = node.children.map((child) => {
-            const visibleChild = nodeVisible.filter((s) => s.sourceGroup && s.sourceGroup.leafKey === child.id)
-            const grandchildren = (child.children || []).map((grand) => ({
-              ...grand,
-              visibleCards: visibleChild.filter((s) => (s.categoryId || 'other') === grand.functionCategoryId),
-            })).filter((grand) => grand.visibleCards.length > 0)
-            return { ...child, visibleCards: visibleChild, children: grandchildren }
-          }).filter((child) => child.visibleCards.length > 0)
-          return { ...node, children }
-        }).filter((node) => node.children.length > 0)
-        : []
-      const filterActive = !!(query || stateFilter !== 'all')
-
-      const switchIndex = (mode) => {
-        setIndexMode(mode)
-        setSelectedGroup('all')
-      }
-      const selectGroup = (id, event) => {
-        if (event) event.preventDefault()
-        setSelectedGroup(id)
-        const targetId = id === 'all'
-          ? 'smc-cat-all'
-          : indexMode === 'project' ? 'smc-project-' + id : 'smc-source-' + id
-        setPendingScroll({
-          targetId,
-          hash: id === 'all' ? location.pathname + location.search : '#' + targetId,
+      // One list: grouped by category for orientation, never a second navigation.
+      const groups = useMemo(() => {
+        const byCat = new Map()
+        for (const s of filtered) {
+          const id = s.categoryId || 'other'
+          if (!byCat.has(id)) byCat.set(id, [])
+          byCat.get(id).push(s)
+        }
+        const order = (d.categories || []).map((c) => c.id)
+        return [...byCat.entries()].map(([id, list]) => {
+          const cat = (d.categories || []).find((c) => c.id === id)
+          return { id, name: cat ? cat.name : '其他', hint: cat ? cat.hint : '', cards: list }
+        }).sort((a, b) => {
+          const ia = order.indexOf(a.id)
+          const ib = order.indexOf(b.id)
+          return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
         })
-      }
+      }, [filtered, d.categories])
 
-      const onCount = d.skills.filter((s) => s.modelInvocable).length
-      const offCount = d.total - onCount
-      const railCats = []
-      if (indexMode === 'project') {
-        const roots = (d.projectIndex && d.projectIndex.roots) || []
-        if (!roots.length) {
-          railCats.push(h('div', { key: 'none', className: 'smc-index-hint' }, '没有检测到宿主工作区记录。打开过的工作区会自动出现在这里。'))
-        }
-        for (const r of roots) {
-          railCats.push(h('a', {
-            key: r.id,
-            href: '#smc-project-' + r.id,
-            className: 'smc-rail-cat' + (selectedGroup === r.id ? ' smc-rail-cat--active' : ''),
-            'aria-current': selectedGroup === r.id ? 'true' : undefined,
-            title: r.path + ' · ' + r.workspaceCount + ' 个工作区 · ' + r.count + ' 个技能',
-            onClick: (e) => selectGroup(r.id, e),
-          },
-            h('span', { className: 'smc-rail-cat-name' }, r.name),
-            h('span', { className: 'smc-rail-cat-count' }, String(r.count))
-          ))
-        }
-      } else {
-        for (const node of d.sourceIndex || []) {
-          railCats.push(h('a', {
-            key: node.id,
-            href: '#smc-source-' + node.id,
-            className: 'smc-rail-cat smc-rail-cat--source' + (selectedGroup === node.id ? ' smc-rail-cat--active' : ''),
-            'aria-current': selectedGroup === node.id ? 'true' : undefined,
-            title: node.name + ' · ' + node.count + ' 个技能' + (node.hint ? ' — ' + node.hint : ''),
-            onClick: (e) => selectGroup(node.id, e),
-          },
-            h('span', { className: 'smc-rail-cat-name' }, node.name),
-            h('span', { className: 'smc-rail-cat-count' }, String(node.count))
-          ))
-          for (const child of node.children) {
-            railCats.push(h('a', {
-              key: child.id,
-              href: '#smc-source-' + child.id,
-              className: 'smc-rail-cat smc-rail-cat--child' + (selectedGroup === child.id ? ' smc-rail-cat--active' : ''),
-              'aria-current': selectedGroup === child.id ? 'true' : undefined,
-              title: node.name + ' › ' + child.name + ' · ' + child.count + ' 个技能' + (child.hint ? ' — ' + child.hint : ''),
-              onClick: (e) => selectGroup(child.id, e),
-            },
-              h('span', { className: 'smc-rail-cat-name' }, child.name),
-              h('span', { className: 'smc-rail-cat-count' }, String(child.count))
-            ))
-            for (const grand of child.children || []) {
-              railCats.push(h('a', {
-                key: grand.id,
-                href: '#smc-source-' + grand.id,
-                className: 'smc-rail-cat smc-rail-cat--grand' + (selectedGroup === grand.id ? ' smc-rail-cat--active' : ''),
-                'aria-current': selectedGroup === grand.id ? 'true' : undefined,
-                title: node.name + ' › ' + child.name + ' › ' + grand.name + ' · ' + grand.count + ' 个技能' + (grand.hint ? ' — ' + grand.hint : ''),
-                onClick: (e) => selectGroup(grand.id, e),
-              },
-                h('span', { className: 'smc-rail-cat-name' }, grand.name),
-                h('span', { className: 'smc-rail-cat-count' }, String(grand.count))
-              ))
-            }
-          }
-        }
+      const anyFilter = !!(query || categoryFilter !== 'all' || sourceFilter !== 'all' || scopeFilter !== 'all' || stateFilter !== 'all')
+      const resetFilters = () => {
+        setQuery(''); setCategoryFilter('all'); setSourceFilter('all'); setScopeFilter('all'); setStateFilter('all')
       }
 
       return h('div', { className: 'smc-overview' },
         d.complete === false ? h('div', { className: 'smc-banner smc-banner--warn' }, '技能目录尚未完整，显示的可能是部分结果，稍后会自动重试。') : null,
         d.newCount > 0 ? h('div', { className: 'smc-banner smc-banner--new' },
-          '新发现 ' + d.newCount + ' 个技能：' + d.skills.filter((s) => s.isNew).map((s) => s.name).join('、')) : null,
-        h(UsageNotes, null),
+          '新发现 ' + d.newCount + ' 个技能：' + cards.filter((s) => s.isNew).map((s) => s.name).join('、')) : null,
         h('div', { className: 'smc-kpis' },
           h(Kpi, { value: d.total, label: '技能总数' }),
           h(Kpi, { value: onCount, label: '模型可调用' }),
           h(Kpi, { value: offCount, label: '模型不可调用' }),
+          h(Kpi, { value: scopedCount, label: '限定工作区' }),
           h(KpiAction, {
             glyph: '↻',
-            label: scanBusy ? '扫描中…' : '新发现',
+            label: scanBusy ? '扫描中…' : '重新扫描',
             hint: '点一下扫描技能目录并刷新数据，看有没有新装的技能',
             corner: d.newCount > 0 ? '+' + d.newCount + ' 新增' : null,
             onClick: onScan,
@@ -1019,11 +803,6 @@ window.__ModuleLoader__.load({
             hint: '填名称、简介、正文，直接写进用户技能目录',
             onClick: () => setPanel('create'),
           }),
-          h(KpiAction, {
-            glyph: '↓', label: '从链接安装',
-            hint: '填 https 仓库地址，把仓库里的技能装进来',
-            onClick: () => setPanel('install'),
-          })
         ),
         panel === 'create'
           ? h(CreateSkillModal, {
@@ -1039,63 +818,60 @@ window.__ModuleLoader__.load({
             onDone: () => props.onReload?.(true),
           })
           : null,
-        h('div', { className: 'smc-body' },
-          h('aside', { className: 'smc-rail', 'aria-label': '筛选' },
-          h('div', { className: 'smc-rail-title' }, '筛选'),
-          h('label', { className: 'smc-field-label' }, '搜索'),
-          h('input', { className: 'smc-input', type: 'search', placeholder: '名称 / 简介 / 适用场景', value: query, onChange: (e) => setQuery(e.target.value), 'aria-label': '搜索技能' }),
-            h('label', { className: 'smc-field-label' }, '状态'),
+        h('div', { className: 'smc-toolbar', role: 'group', 'aria-label': '技能筛选' },
+          h('input', {
+            className: 'smc-input smc-toolbar-search', type: 'search',
+            placeholder: '搜索名称 / 简介 / 适用场景', value: query,
+            onChange: (e) => setQuery(e.target.value), 'aria-label': '搜索技能',
+          }),
+          h('label', { className: 'smc-filter' },
+            h('span', { className: 'smc-filter-label' }, '分类'),
+            h('select', { className: 'smc-select', value: categoryFilter, onChange: (e) => setCategoryFilter(e.target.value), 'aria-label': '按分类筛选' },
+              h('option', { value: 'all' }, '全部分类'),
+              (d.categories || []).map((c) => h('option', { key: c.id, value: c.id }, c.name)))
+          ),
+          h('label', { className: 'smc-filter' },
+            h('span', { className: 'smc-filter-label' }, '来源'),
+            h('select', { className: 'smc-select', value: sourceFilter, onChange: (e) => setSourceFilter(e.target.value), 'aria-label': '按来源筛选' },
+              h('option', { value: 'all' }, '全部来源'),
+              sourceOptions.map(([value, label]) => h('option', { key: value, value }, label)))
+          ),
+          h('label', { className: 'smc-filter' },
+            h('span', { className: 'smc-filter-label' }, '可见范围'),
+            h('select', { className: 'smc-select', value: scopeFilter, onChange: (e) => setScopeFilter(e.target.value), 'aria-label': '按可见范围筛选' },
+              h('option', { value: 'all' }, '全部范围'),
+              h('option', { value: 'global' }, '仅全局'),
+              h('option', { value: 'scoped' }, '仅限定'),
+              scopeRoots.map((root) => h('option', { key: root, value: 'root:' + root }, shortRoot(root))))
+          ),
+          h('label', { className: 'smc-filter' },
+            h('span', { className: 'smc-filter-label' }, '状态'),
             h('select', { className: 'smc-select', value: stateFilter, onChange: (e) => setStateFilter(e.target.value), 'aria-label': '按状态筛选' },
-              h('option', { value: 'all' }, '全部'),
+              h('option', { value: 'all' }, '全部状态'),
               h('option', { value: 'on' }, '模型可调用'),
               h('option', { value: 'off' }, '模型不可调用'),
-              h('option', { value: 'new' }, '新发现')),
-            h('div', { className: 'smc-rail-stats' }, '筛选后 ' + filtered.length + ' / ' + d.total),
-            h('div', { className: 'smc-index-switch' },
-              h('div', { className: 'smc-rail-title' }, '索引分类'),
-              h('div', { className: 'smc-segmented', role: 'group', 'aria-label': '索引分类切换' },
-                h('button', {
-                  type: 'button', className: 'smc-seg-btn' + (indexMode === 'source' ? ' smc-seg-btn--active' : ''),
-                  'aria-pressed': indexMode === 'source', onClick: () => switchIndex('source'),
-                }, '来源层级'),
-                h('button', {
-                  type: 'button', className: 'smc-seg-btn' + (indexMode === 'project' ? ' smc-seg-btn--active' : ''),
-                  'aria-pressed': indexMode === 'project', onClick: () => switchIndex('project'),
-                }, '项目隔离')
-              ),
-              h('div', { className: 'smc-index-hint' }, indexMode === 'source' ? '先看归属，再按用途逐层下钻（三层）' : '按工作区顶层目录看技能归属（自动探测）')
-            ),
-            h('div', { className: 'smc-rail-cats' },
-              h('div', { className: 'smc-rail-title' }, indexMode === 'source' ? '来源层级' : '项目隔离'),
-              indexMode === 'source' ? h('div', { className: 'smc-index-hint', title: '总开关同步真实模型调用状态；分组没有可写成员时保留开关，但不可点击。' }, '开关按实际状态显示；只读分组置灰不可改') : null,
-              h('a', {
-                href: '#smc-cat-all',
-                className: 'smc-rail-cat smc-rail-cat--all' + (selectedGroup === 'all' ? ' smc-rail-cat--active' : ''),
-                'aria-current': selectedGroup === 'all' ? 'true' : undefined,
-                title: '显示全部 ' + d.total + ' 个技能',
-                onClick: (e) => selectGroup('all', e),
-              },
-                h('span', { className: 'smc-rail-cat-name' }, '全部分类'),
-                h('span', { className: 'smc-rail-cat-count' }, String(d.total))
-              ),
-              railCats
-            )
+              h('option', { value: 'new' }, '新发现'))
           ),
-          h('main', { className: 'smc-content', id: 'smc-cat-all' },
-            filtered.length === 0 ? h('div', { className: 'smc-empty' }, '没有匹配的技能。清空搜索或换筛选后再试。') : null,
-            indexMode === 'project'
-              ? h(ProjectSection, {
-                roots: (d.projectIndex && d.projectIndex.roots) || [],
-                skills: filtered, busyName: props.busyName, filterActive,
+          anyFilter ? h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: resetFilters }, '清空筛选') : null,
+          h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: () => setPanel('install') }, '从链接安装'),
+          h('span', { className: 'smc-toolbar-count' }, anyFilter ? '共 ' + filtered.length + ' / ' + d.total + ' 个' : '共 ' + d.total + ' 个')
+        ),
+        h(UsageNotes, null),
+        h('main', { className: 'smc-content smc-content--single', id: 'smc-cat-all' },
+          filtered.length === 0 ? h('div', { className: 'smc-empty' }, '没有匹配的技能。调整筛选或点「清空筛选」后再试。') : null,
+          groups.map((g) => h('section', { key: g.id, className: 'smc-group', id: 'smc-cat-' + g.id },
+            h('div', { className: 'smc-group-head' },
+              h('h2', { className: 'smc-group-name', title: g.hint || '' }, g.name),
+              h('span', { className: 'smc-count' }, g.cards.length + ' 个')
+            ),
+            h(SkillGrid, {
+              id: 'smc-grid-' + g.id, cards: g.cards,
+              renderCard: (s) => h(SkillCard, {
+                key: s.name, skill: s, busy: props.busyName,
                 onOpen: props.onOpen, onSetTier: props.onSetTier,
-              })
-              : sourceNodes.map((node) => h(SourceGroupSection, {
-                key: node.id, node,
-                allCards: d.skills.filter((s) => s.sourceGroup && s.sourceGroup.level1Id === node.id),
-                busyName: props.busyName, masterBusy: props.masterBusy,
-                onOpen: props.onOpen, onSetTier: props.onSetTier, onMaster: props.onMaster,
-              }))
-          )
+              }),
+            })
+          ))
         )
       )
     }
@@ -1460,8 +1236,6 @@ window.__ModuleLoader__.load({
 .smc-pager{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);margin:8px 10px}
 .smc-pager-info{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .smc-body{display:grid;grid-template-columns:240px minmax(0,1fr);gap:12px;align-items:start}
-.smc-rail{position:sticky;top:76px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
-.smc-rail-title{font-size:12px;font-weight:650;color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em}
 .smc-field-label{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:6px}
 .smc-input{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:6px;padding:5px 8px;font:inherit;min-width:0;max-width:100%}
 .smc-textarea{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:6px;padding:6px 8px;font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;min-height:130px;resize:vertical;min-width:0;max-width:100%}
@@ -1500,31 +1274,10 @@ window.__ModuleLoader__.load({
 .smc-trash-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .smc-trash-sub{color:var(--dsw-alias-label-secondary);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .smc-check-row{display:flex;align-items:center;gap:6px;font-size:13px}
-.smc-input:focus-visible,.smc-select:focus-visible,.smc-btn:focus-visible,.smc-switch:focus-visible,.smc-card:focus-visible,.smc-tab:focus-visible,.smc-rail-cat:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.smc-input:focus-visible,.smc-select:focus-visible,.smc-btn:focus-visible,.smc-switch:focus-visible,.smc-card:focus-visible,.smc-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .smc-input--wide{min-width:220px;flex:1}
 .smc-select{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:6px;padding:4px 6px;font:inherit;max-width:100%}
 .smc-select:disabled{opacity:.56;cursor:not-allowed}
-.smc-rail-stats{font-size:12px;color:var(--dsw-alias-label-secondary);padding-top:6px}
-.smc-rail-cats{border-top:1px solid var(--dsw-alias-border-l1);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:1px;max-height:calc((100vh - 500px) * 0.8);overflow-y:auto;overscroll-behavior:contain}
-.smc-rail-cat{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;min-height:28px;padding:3px 8px;border:1px solid transparent;border-radius:6px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary);text-decoration:none;cursor:pointer;min-width:0}
-.smc-rail-cat:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.smc-rail-cat--active{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);font-weight:600}
-.smc-rail-cat--all{font-weight:600;color:var(--dsw-alias-label-primary);margin-bottom:2px}
-.smc-rail-cat--source{font-weight:650;color:var(--dsw-alias-label-primary);margin-top:5px}
-.smc-rail-cat--source:first-of-type{margin-top:0}
-.smc-rail-cat--child{padding-left:20px;color:var(--dsw-alias-label-secondary)}
-.smc-rail-cat--child .smc-rail-cat-name::before{content:'›';margin-right:5px;color:var(--dsw-alias-label-secondary)}
-.smc-rail-cat--grand{padding-left:34px;font-size:11px;color:var(--dsw-alias-label-secondary)}
-.smc-rail-cat--grand .smc-rail-cat-name::before{content:'›';margin-right:4px;color:var(--dsw-alias-label-secondary)}
-.smc-rail-cat-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.smc-rail-cat-count{justify-self:end;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.smc-index-switch{display:flex;flex-direction:column;gap:5px;margin-top:10px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
-.smc-segmented{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2)}
-.smc-seg-btn{border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;padding:4px 6px;cursor:pointer;white-space:nowrap}
-.smc-seg-btn:hover{color:var(--dsw-alias-label-primary)}
-.smc-seg-btn--active{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:650;box-shadow:0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent)}
-.smc-seg-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.smc-index-hint{font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.45}
 .smc-content{min-width:0;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 196px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:4px 8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);margin-bottom:10px}
 .smc-content>*{flex:0 0 auto;min-height:0}
 .smc-content>.smc-group{width:100%;min-width:0}
@@ -1649,6 +1402,13 @@ window.__ModuleLoader__.load({
 .smc-scope-actions{display:flex;gap:6px}
 .smc-btn--active{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 .smc-iso-row--pick{cursor:pointer}
+.smc-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.smc-toolbar-search{flex:1 1 220px;min-width:160px}
+.smc-filter{display:flex;align-items:center;gap:4px}
+.smc-filter-label{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.smc-toolbar-count{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.smc-content--single{display:block}
+.smc-content--single .smc-group{margin-bottom:14px}
 .smc-iso-panel{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .smc-iso-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:space-between}
 .smc-iso-list{max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:4px}

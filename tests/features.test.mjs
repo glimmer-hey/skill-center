@@ -279,19 +279,24 @@ test('source group summary uses every actual invocation state, not only writable
 })
 
 
-test('category rows are plain headers: no caret, no folding state anywhere', () => {
+test('one list: category is a filter, not a second navigation', () => {
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert.equal(src.includes('foldedKeys'), false)
-  assert.equal(src.includes('onFold'), false)
-  assert.equal(src.includes('setCollapsed'), false)
-  assert.equal(src.includes('smc-fold-title'), false)
-  assert.equal(src.includes('smc-rail-fold'), false)
-  const cat = src.slice(src.indexOf('function ProjectSection('), src.indexOf('function MasterSwitch('))
-  assert.ok(cat.includes("h('h2', { className: 'smc-group-name'"))
-  const source = src.slice(src.indexOf('function SourceGroupSection('), src.indexOf('function DetailDrawer('))
-  assert.ok(source.includes('h(SkillGrid, { id: bodyId, cards: visibleChildCards, renderCard })'),
-    '一级分类下的技能应一次性全部渲染，不再分页')
-  assert.ok(source.includes("id: 'smc-source-' + child.id"))
+  for (const gone of ['foldedKeys', 'onFold', 'setCollapsed', 'smc-fold-title', 'smc-rail-fold']) {
+    assert.equal(src.includes(gone), false, gone + ' 不应再出现：分类不做折叠')
+  }
+  // 顶部工具栏并列四个筛选维度，分类只是其中之一
+  assert.ok(src.includes("className: 'smc-toolbar'"), '必须有顶栏工具栏')
+  const labels = (src.match(/className: 'smc-filter-label'/g) || []).length
+  assert.equal(labels, 4, '分类 / 来源 / 可见范围 / 状态 四个筛选并列')
+  for (const label of ['分类', '来源', '可见范围', '状态']) {
+    assert.ok(src.includes(`'${label}'`), '缺少筛选维度：' + label)
+  }
+  // 单一列表：分组标题仍在，但不再有第二套导航
+  assert.ok(src.includes("h('h2', { className: 'smc-group-name'"))
+  assert.ok(src.includes('smc-content--single'))
+  for (const gone of ['smc-index-switch', 'smc-rail-cat', 'sourceIndex', 'projectIndex.roots']) {
+    assert.equal(src.includes(gone), false, gone + ' 是旧的双索引入口，必须移除')
+  }
 })
 
 test('fixed frame: only the list scrolls; baseline left rail; drawer body is the sole drawer scroller', () => {
@@ -300,7 +305,7 @@ test('fixed frame: only the list scrolls; baseline left rail; drawer body is the
   assert.match(css, /\.smc-root\{[^}]*max-height:calc\(100vh - 44px\);overflow:hidden/)
   assert.match(css, /\.smc-content\{[^}]*max-height:calc\(100vh - 196px\);overflow-y:auto;overscroll-behavior:contain/)
   assert.match(css, /\.smc-content>\*\{flex:0 0 auto;min-height:0\}/)
-  assert.match(css, /\.smc-rail-cats\{[^}]*max-height:calc\(\(100vh - 500px\) \* 0\.8\);overflow-y:auto/)
+  assert.match(css, /\.smc-toolbar\{[^}]*display:flex/)
   assert.match(css, /\.smc-drawer-body\{[^}]*overflow-y:auto;overscroll-behavior:contain/)
   assert.equal(src.includes('smc-drawer-listpane'), false)
   const drawer = src.slice(src.indexOf('function DetailDrawer('), src.indexOf('const PACK_ACTIVE'))

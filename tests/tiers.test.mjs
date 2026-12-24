@@ -16,7 +16,7 @@ import { toCard } from '../lib/catalog.js'
 import { createLocalProvider, PROVIDER_NAME } from '../lib/local-skills.js'
 
 test('tiers: default, store, and reset', () => {
-  assert.deepEqual(TIERS, ['on', 'name-only', 'user-only', 'ask', 'off'])
+  assert.deepEqual(TIERS, ['on', 'name-only', 'user-only', 'off'])
   assert.equal(DEFAULT_TIER, 'on')
   assert.equal(isTier('bogus'), false)
 
@@ -37,7 +37,6 @@ test('tiers: default, store, and reset', () => {
 test('flagsForTier maps each tier to registry flags', () => {
   assert.deepEqual(flagsForTier('on'), { modelInvocable: true, userInvocable: true })
   assert.deepEqual(flagsForTier('name-only'), { modelInvocable: true, userInvocable: true })
-  assert.deepEqual(flagsForTier('ask'), { modelInvocable: true, userInvocable: true })
   assert.deepEqual(flagsForTier('user-only'), { modelInvocable: false, userInvocable: true })
   assert.deepEqual(flagsForTier('off'), { modelInvocable: false, userInvocable: false })
 })
