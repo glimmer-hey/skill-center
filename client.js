@@ -695,20 +695,47 @@ window.__ModuleLoader__.load({
 
     // A one-line reminder that expands: the panel is the only place these rules
     // are visible, so they belong next to the numbers they explain.
+    /**
+     * 使用说明：按「一组一问」组织，每条只说一件事，一句话能读完。
+     * 长段落没人读，结构比措辞重要。
+     */
+    const USAGE_SECTIONS = [
+      ['调用与成本', [
+        '四档：开启 / 只露名字 / 只给用户 / 关闭。改的是插件自己的状态，不动 SKILL.md，只读来源也能切。',
+        '「目录占用」＝模型每轮都要付的名称＋简介；改成「只露名字」只剩名称，差额就是可省的部分。',
+        '加载正文的开销只在真被调用时才产生，卡片上另有一项。',
+      ]],
+      ['可见范围怎么生效', [
+        '按路径前缀生效：给一个目录设范围，它下面所有子目录自动跟随。',
+        '「仅这些」只在这些项目可见；「除此以外」在这些项目隐藏、其它照旧。由 provider 列目录时过滤，不复制文件、不做软链。',
+      ]],
+      ['配置隔离', [
+        '一张「项目 × 分类」表：勾上＝这个项目要这一类，技能跟着自己所属的分类走，改一格影响一批。',
+        '共 9 类；原则三列固定全局、不进矩阵，要关某个技能请用调用档位。',
+        '勾选只算不写：点「确定应用」才写盘，写前自动存快照，可撤销。',
+        '一行里一个格子都不勾＝这一类对所有项目隐藏，不是放开。',
+      ]],
+      ['预填从哪来', [
+        '依据是本项目会话任务文本里的关键词覆盖率，越高越说明它主要在做这一类。',
+        '语料不足 8000 字的项目标「薄」，判断只作参考。',
+        '词面匹配分不清「项目需要」与「笔记里提到」，所以预填是建议，留哪些格子由你定。',
+      ]],
+      ['谁说了算', [
+        '宿主内置与第三方插件的技能由各自的 provider 注册，本插件改不了档位、也做不了隔离，不参与建议。',
+        '项目清单是分组的正本（路径前缀），不依赖 .git；首次按 .git 给出初稿，之后以清单为准。',
+        '只有跑过至少一轮对话的会话才算数：打开即关的空会话不会让目录变成项目。',
+      ]],
+    ]
+
     function UsageNotes() {
       return h('details', { className: 'smc-notes' },
-        h('summary', { className: 'smc-notes-summary' }, '使用说明：调用档位、目录占用、可见范围（按项目根）、配置隔离与来源层级'),
+        h('summary', { className: 'smc-notes-summary' },
+          h('span', { className: 'smc-sum-label' }, '使用说明'),
+          h('span', { className: 'smc-sum-hint' }, '调用档位 · 可见范围 · 配置隔离 · 预填依据')),
         h('div', { className: 'smc-notes-body' },
-          h('p', null, h('strong', null, '调用档位'), ' 一个下拉四档，存在插件自己的状态里，不会改写技能的 SKILL.md，所以只读来源也能单独切换。开启＝模型能自动调用、你也能点；只露名字＝模型只见名字、省上下文；只给用户＝模型看不到；关闭＝都不能用。'),
-          h('p', null, h('strong', null, '目录占用'), '：模型可调用的技能以「名称＋简介」挂在目录里，这部分上下文每轮都在付，统计条上的数字就是它；全改成「只露名字」只剩名称，差额就是可省的部分。加载正文的占用只在真被调用时才产生，卡片上另有一项。'),
-          h('p', null, h('strong', null, '可见范围'), '：默认全局；「仅勾选的」只在选中范围可见，「除勾选的」在选中范围隐藏、其它照旧。由 provider 在列目录时过滤，不复制文件、不放软链。范围可以选到', h('strong', null, '项目根'), '（宿主认定的项目边界，即最近一个有 .git 的目录），给它设一次，下面所有子目录自动生效；要更细就在技能详情抽屉里逐个工作区勾。'),
-          h('p', null, h('strong', null, '项目隔离页'), '：顶部一级标签「配置隔离」就是这一页，分两层。上一层是「项目 × 分类」的表：行为项目、列为分类，勾着就是「这个项目要这一类」，技能跟着自己所属的分类走，改一格影响一批；表头点一下能整列勾上或清掉，第一列和表头吸住，横向滚动也知道自己在哪。下一层是单个技能：默认「跟随分类」，可以改成「全局」或「自定义」勾选项目，改过的带', h('strong', null, '手动'), '标记，自动扫描不会再覆盖它。所有改动先只算不写，页面右上角是「刷新建议」与「确定应用（N 项）」：刷新只重算建议、保留你勾过的行；确定应用才写盘，写前自动存快照。另注意「一个格子都不勾」表示没有项目需要这一类，技能会对所有项目放开。'),
-          h('p', null, h('strong', null, '自动扫描的依据'), '：每个项目真实的会话任务文本，用十个功能分类的人工关键词表打分，关键词按稀有度加权，到处都有的词不计分；取覆盖率最高的两个分类作为建议，任务文本不足 8000 字的项目不参与认领（表里会标出语料量），但可以手动勾。每次打开会先补扫一小批新日志，新会话因此会影响下次建议。要提醒的是，词面匹配分不清「这个项目需要这个技能」和「这个项目的笔记里提到这个技能」，所以预填的是建议，哪些格子留着由你定。'),
-          h('p', null, h('strong', null, '项目清单'), '：分组的正本是一份路径前缀清单，不再靠 .git 判断——目录不必变成仓库就能当项目，一个目录里放两个仓库也能拆成两行。首次按 .git 自动识别出初稿，之后你在「配置隔离」页的行头改名、拆细、移出，都写进清单；删光所有行就回到自动识别。'),
-          h('p', null, h('strong', null, '宿主技能不可控'), '：宿主内置、运行时与第三方插件提供的技能由它们自己的 provider 注册，插件既改不了档位，也做不了隔离——在别人的列表里假装隐藏只会骗自己。这些技能只显示真实状态并标「宿主管理」，也不参与自动建议。'),
-          h('p', null, h('strong', null, '来源层级'), '：官方宿主与第三方插件由宿主提供，只读；open-pstack 技能包随插件版本更新；本地其他来源是你自己的技能，其中「项目专属」来自当前工作区的 .agents/skills。'),
-          h('p', { className: 'smc-muted' }, '只有打开过、并且真的跑过至少一轮对话的会话才算数：打开即关的空会话不会让一个目录变成项目。档位与可见范围的改动即时生效，不需要重装，也不需要重新扫描。')
-        )
+          ...USAGE_SECTIONS.map(([title, items]) => h('section', { key: title, className: 'smc-notes-sec' },
+            h('h4', { className: 'smc-notes-h' }, title),
+            h('ul', { className: 'smc-notes-list' }, ...items.map((t) => h('li', { key: t }, t))))))
       )
     }
 
@@ -1048,6 +1075,10 @@ window.__ModuleLoader__.load({
       const [splitting, setSplitting] = useState('')
       const [touchedRows, setTouchedRows] = useState(() => new Set())
       const [draftAt, setDraftAt] = useState(0)
+      // 执行「全部恢复全局」后为 true：矩阵暂停参与，否则下次刷新会把隔离写回去
+      const [released, setReleased] = useState(false)
+      // 二次确认：宿主 webview 里 window.confirm 可能不弹，改用插件自己的弹窗
+      const [ask, setAsk] = useState(null)
       const [nonce, setNonce] = useState(0)
       const [planNonce, setPlanNonce] = useState(0)
 
@@ -1078,7 +1109,7 @@ window.__ModuleLoader__.load({
 
       // 勾选变了就让服务端算一遍「要写几条」。节流 180ms，拖一串格子只发一次。
       useEffect(() => {
-        if (!claims) return
+        if (!claims || released) return
         let alive = true
         const timer = setTimeout(() => {
           const table = {}
@@ -1088,7 +1119,7 @@ window.__ModuleLoader__.load({
             .catch((e) => { if (alive) setError(e.message || String(e)) })
         }, 180)
         return () => { alive = false; clearTimeout(timer) }
-      }, [claims, planNonce])
+      }, [claims, planNonce, released])
 
       // 勾了但还没确定的，防抖存草稿：只为刷新页面后判断还在，不影响可见性。
       useEffect(() => {
@@ -1137,6 +1168,7 @@ window.__ModuleLoader__.load({
       }
       const refreshAdvice = async () => {
         if (busy) return
+        setReleased(false)
         setBusy('refresh'); setError('')
         try {
           const fresh = await api.scopeSuggest()
@@ -1153,14 +1185,17 @@ window.__ModuleLoader__.load({
         } catch (e) { setError(e.message || String(e)) } finally { setBusy('') }
       }
 
-      const editProject = async (action, root, name) => {
+      const editProject = async (action, root, name, skipAsk) => {
         if (busy) return
         // 清空清单会丢掉所有改名与拆分，属于不可逆的界面改动，先问一句。
-        if (action === 'reset') {
-          const ok = typeof window === 'undefined' || typeof window.confirm !== 'function'
-            ? true
-            : window.confirm('清空项目清单、回到自动识别？\n你改过的名字与拆出来的行都会丢失，可见范围不受影响。')
-          if (!ok) return
+        if (action === 'reset' && !skipAsk) {
+          setAsk({
+            title: '清空项目清单？',
+            body: '你改过的项目名、拆出来的行都会丢失，分组回到按 .git 识别的初稿。可见范围与调用档位不受影响。',
+            ok: '清空清单',
+            run: () => { setAsk(null); void editProject('reset', '', '', true) },
+          })
+          return
         }
         setBusy('project'); setError('')
         try {
@@ -1182,6 +1217,38 @@ window.__ModuleLoader__.load({
           const r = await api.scopeApply(changed.map((d) => ({ name: d.name, mode: d.mode, roots: d.roots })))
           if (!r || r.ok === false) { setError((r && r.error) || '应用失败'); return }
           props.say?.('已写入 ' + r.applied + ' 条可见范围，可用「撤销上次配置」还原', 'ok')
+          try { await api.draftClear() } catch {}
+          setDraftAt(0); setTouchedRows(new Set())
+          await props.reload?.(true)
+          setNonce((n) => n + 1)
+        } catch (e) { setError(e.message || String(e)) } finally { setBusy('') }
+      }
+
+      /**
+       * 把当前所有受限技能恢复成全局：撤销「自动隔离」最直接的一步。
+       * 走同一个 scope-apply，所以写盘前照样存快照，点错了能撤回。
+       */
+      const limitedCount = (plan && plan.decisions ? plan.decisions : []).filter((d) => d.mode !== 'global').length
+      const askClearAll = () => {
+        if (busy || limitedCount === 0) return
+        setAsk({
+          title: '全部恢复全局？',
+          body: '会把当前受限的 ' + limitedCount + ' 个技能改成所有项目可见。'
+            + '写盘前自动存快照，之后可以用「撤销上次配置」撤回。',
+          ok: '恢复全局',
+          run: () => { setAsk(null); void clearAll() },
+        })
+      }
+      const clearAll = async () => {
+        if (busy) return
+        const limited = (plan && plan.decisions ? plan.decisions : []).filter((d) => d.mode !== 'global')
+        if (limited.length === 0) { setError('当前没有受限的技能'); return }
+        setBusy('clear'); setError('')
+        try {
+          const r = await api.scopeApply(limited.map((d) => ({ name: d.name, mode: 'global', roots: [] })))
+          if (!r || r.ok === false) { setError((r && r.error) || '恢复失败'); return }
+          props.say?.('已把 ' + r.applied + ' 个技能恢复为全局可见，可用「撤销上次配置」撤回', 'ok')
+          setReleased(true); setPlan({ decisions: [], stats: { changed: 0, skills: 0, limited: 0, exempt: 0, manual: 0, unclaimed: 0 } })
           try { await api.draftClear() } catch {}
           setDraftAt(0); setTouchedRows(new Set())
           await props.reload?.(true)
@@ -1215,6 +1282,11 @@ window.__ModuleLoader__.load({
       }, [profiles])
       const thinRoots = useMemo(() => new Set((((suggest || {}).skippedProjects) || []).map((p) => p.root)), [suggest])
       const colLabels = useMemo(() => columnLabels(categories), [categories])
+      const colLabelOf = useMemo(() => {
+        const map = new Map()
+        categories.forEach((c, i) => map.set(c.id, colLabels[i] || c.name))
+        return map
+      }, [categories, colLabels])
       // 每一列有多少个技能：勾这一列就是一次动这么多条，先让数看着就知道分量。
       // 兜底来的格子：分类没人认领时系统替你挑了一个项目，要标出来
       const fallbackSet = useMemo(() => {
@@ -1245,15 +1317,18 @@ window.__ModuleLoader__.load({
       /* ── 矩阵：列头点一下整列勾上/清掉，行头管项目本身 ── */
       // 一个技能都没有的分类不占列：空列只会让表更宽，勾它也不会改变任何东西
       const exemptIds = new Set((suggest && suggest.exempt) || [])
-      // 9 类全画：豁免类灰掉不可点，才能一眼看出它们为什么不能设；空分类仍不占列
-      const columns = categories.filter((c) => (colCounts.get(c.id) || 0) > 0)
+      // 9 类全画；豁免类排在最后，避免它们插在可操作列中间打断扫读。
+      // sort 是稳定排序，同类内部仍保持分类表原顺序。
+      const columns = categories
+        .filter((c) => (colCounts.get(c.id) || 0) > 0)
+        .sort((a, b) => Number(exemptIds.has(a.id)) - Number(exemptIds.has(b.id)))
       const headNode = h('thead', null, h('tr', null,
         h('th', { className: 'smc-mx-proj' }, h('span', { className: 'smc-mx-th' }, '项目')),
         h('th', { className: 'smc-mx-chars' }, h('span', { className: 'smc-mx-th' }, '语料')),
         ...columns.map((c, i) => {
           const exempt = exemptIds.has(c.id)
           const on = units.some((u) => (claims?.[u.root] || new Set()).has(c.id))
-          const label = h('span', { className: 'smc-mx-collabel' }, colLabels[i] || c.name)
+          const label = h('span', { className: 'smc-mx-collabel' }, colLabelOf.get(c.id) || c.name)
           const count = h('span', { className: 'smc-mx-colcount' }, (colCounts.get(c.id) || 0) + ' 个')
           if (exempt) {
             return h('th', {
@@ -1370,17 +1445,29 @@ window.__ModuleLoader__.load({
               title: '重扫新会话、重算分类建议；你勾过的行保持原样',
               onClick: refreshAdvice,
             }, busy === 'refresh' ? '重算中…' : '刷新建议'),
-            suggest && suggest.canRollback
-              ? h('button', { type: 'button', className: 'smc-btn', disabled: !!busy, onClick: rollback },
-                busy === 'rollback' ? '回滚中…' : '撤销上次配置')
-              : null,
             h('button', {
-              type: 'button',
-              className: 'smc-btn' + (pending > 0 ? ' smc-btn--primary' : ''),
-              disabled: !!busy || pending === 0, onClick: apply,
-            }, busy === 'apply' ? '写入中…' : (pending > 0 ? '确定应用 ' + pending + ' 项' : '没有待写入的改动')))
+              type: 'button', className: 'smc-btn', disabled: !!busy || stats.limited === 0,
+              title: stats.limited > 0
+                ? '把受限的 ' + stats.limited + ' 个技能全部恢复全局；写前存快照，可撤回'
+                : '当前没有受限技能',
+              onClick: askClearAll,
+            }, busy === 'clear' ? '恢复中…' : '全部恢复全局'),
+            // 主按钮随状态走：有改动就写，没改动就撤上一次，两者都没有才显示禁用态。
+            pending > 0
+              ? h('button', { type: 'button', className: 'smc-btn smc-btn--primary', disabled: !!busy, onClick: apply },
+                busy === 'apply' ? '写入中…' : '确定应用 ' + pending + ' 项')
+              : suggest && suggest.canRollback
+                ? h('button', { type: 'button', className: 'smc-btn smc-btn--primary', disabled: !!busy, onClick: rollback },
+                  busy === 'rollback' ? '回滚中…' : '撤销上次配置')
+                : h('button', { type: 'button', className: 'smc-btn', disabled: true, title: '勾选矩阵后这里会变成「确定应用」' },
+                  '没有待写入的改动'))
         ),
 
+        released
+          ? h('div', { className: 'smc-iso-released' },
+            h('span', null, '当前已全部恢复全局：隔离没有生效，矩阵暂时不参与。'),
+            h('button', { type: 'button', className: 'smc-btn smc-btn--mini', onClick: refreshAdvice }, '重新按扫描结果预填'))
+          : null,
         exemptIds.size
           ? h('p', { className: 'smc-iso-exempt' },
             '不参与隔离：',
@@ -1404,7 +1491,9 @@ window.__ModuleLoader__.load({
         !suggest ? h('p', { className: 'smc-muted' }, '正在分析工作区…') : matrixNode,
         // 只读：每类里装了哪些技能，用来核对分类判得准不准（分类不可手改）
         h('details', { className: 'smc-iso-more' },
-          h('summary', null, '每类里有哪些技能（只读，用来核对分类）'),
+          h('summary', null,
+            h('span', null, '每类里有哪些技能'),
+            h('span', { className: 'smc-sum-hint' }, '只读 · 用来核对分类判得准不准')),
           h('div', { className: 'smc-iso-catlist' },
             ...columns.map((c) => {
               const names = byCategory.get(c.id) || []
@@ -1415,21 +1504,43 @@ window.__ModuleLoader__.load({
             }))),
         thinList.length
           ? h('details', { className: 'smc-iso-more' },
-            h('summary', null, '判断依据薄的项目 ' + thinList.length + ' 个（语料不足 ' + (minCorpus / 1000) + 'k 字）'),
+            h('summary', null,
+              h('span', null, '判断依据薄的项目 ' + thinList.length + ' 个'),
+              h('span', { className: 'smc-sum-hint' }, '语料不足 ' + (minCorpus / 1000) + 'k 字 · 仍可勾，只是判断不可靠')),
             h('p', { className: 'smc-muted' },
               thinList.map((p) => (p.name || shortRoot(p.root)) + '（' + (p.chars / 1000).toFixed(1) + 'k）').join('、')
               + '。仍然可以为它们勾选分类，只是自动判断不可靠。'))
           : null,
         h('details', { className: 'smc-iso-more' },
-          h('summary', null, '项目清单怎么来的'),
+          h('summary', null,
+            h('span', null, '项目清单怎么来的'),
+            h('span', { className: 'smc-sum-hint' }, '分组正本，不依赖 .git')),
           h('p', { className: 'smc-muted' },
             '正本是一份路径前缀清单，不靠 .git 判断：目录不必变成仓库就能当项目，一个目录里放两个仓库也能拆成两行。'
             + '首次按 .git 自动识别出初稿，之后在行头改名、拆细、移出都写进清单；删光所有行就回到自动识别。'),
-          h('button', {
-            type: 'button', className: 'smc-btn smc-btn--mini', disabled: !!busy,
-            onClick: () => editProject('reset', '', ''),
-          }, '恢复自动识别')),
+          // 这个按钮只清「分组清单」，与可见范围、调用档位无关。
+          // 措辞写全，避免被当成「恢复出厂」。
+          h('div', { className: 'smc-iso-reset' },
+            h('button', {
+              type: 'button', className: 'smc-btn smc-btn--mini',
+              disabled: !!busy || !units.some((u) => u.origin === 'list'),
+              title: units.some((u) => u.origin === 'list')
+                ? '清掉你改过的项目名与拆出来的行，回到按 .git 识别的初稿'
+                : '当前就是自动识别出来的初稿，没有可清的清单',
+              onClick: () => editProject('reset', '', ''),
+            }, '清空清单，回到自动识别'),
+            h('span', { className: 'smc-muted smc-iso-reset-hint' }, '只改分组，不动可见范围与调用档位'))),
 
+        ask
+          ? h(Modal, {
+            title: ask.title,
+            onClose: () => setAsk(null),
+            footer: [
+              h('button', { key: 'c', type: 'button', className: 'smc-btn smc-btn--ghost', onClick: () => setAsk(null) }, '取消'),
+              h('button', { key: 'o', type: 'button', className: 'smc-btn smc-btn--primary', onClick: ask.run }, ask.ok || '确认'),
+            ],
+          }, h('p', { className: 'smc-modal-hint' }, ask.body))
+          : null,
         error ? h('p', { className: 'smc-error' }, error) : null
       )
     }
@@ -1917,9 +2028,22 @@ window.__ModuleLoader__.load({
 .smc-btn--danger:hover:not(:disabled){background:color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)}
 .smc-banner{padding:6px 10px;border-radius:6px;margin-bottom:8px;font-size:12px;border:1px solid var(--dsw-alias-border-l1)}
 .smc-banner--warn{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
-.smc-notes{margin:0 0 10px;border:0;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0;background:transparent}
-.smc-notes-summary{cursor:pointer;padding:7px 2px 3px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
-.smc-notes-body{padding:2px 12px 10px;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+/* 折叠入口：默认三角太小、不明显。改成整行可点的条，左侧箭头 + 右侧一句提示 */
+.smc-notes{margin:0 0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.smc-notes summary,.smc-iso-more summary{list-style:none;cursor:pointer}
+.smc-notes summary::-webkit-details-marker,.smc-iso-more summary::-webkit-details-marker{display:none}
+.smc-notes summary::before,.smc-iso-more summary::before{content:'▸';display:inline-block;width:1em;color:var(--dsw-alias-label-secondary);transition:transform .15s ease}
+.smc-notes[open] summary::before,.smc-iso-more[open] summary::before{transform:rotate(90deg)}
+.smc-notes summary:hover,.smc-iso-more summary:hover{background:var(--dsw-alias-bg-layer-2)}
+.smc-notes summary:focus-visible,.smc-iso-more summary:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.smc-notes-summary{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;color:var(--dsw-alias-label-primary)}
+.smc-sum-label{font-weight:600}
+.smc-sum-hint{font-size:11px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.smc-notes-body{padding:2px 12px 10px;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:4px 24px}
+.smc-notes-sec{margin:6px 0}
+.smc-notes-h{margin:0 0 3px;font-size:12px;font-weight:650;color:var(--dsw-alias-label-primary)}
+.smc-notes-list{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:3px}
+.smc-notes-list li{list-style:disc}
 .smc-notes-body p{margin:4px 0}
 .smc-notes-body strong{color:var(--dsw-alias-label-primary);font-weight:600}
 .smc-banner--new{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
@@ -2063,15 +2187,18 @@ window.__ModuleLoader__.load({
 .smc-iso-summary .is-pending{color:var(--dsw-alias-brand-primary);font-weight:650}
 .smc-iso-summary .is-draft{color:var(--dsw-alias-brand-primary)}
 .smc-iso-summary .is-muted{opacity:.75}
+.smc-iso-released{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 10px;border:1px solid var(--dsw-alias-brand-primary);border-radius:8px;background:color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);font-size:12px;color:var(--dsw-alias-label-primary)}
 .smc-iso-exempt{margin:0;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .smc-iso-legend{margin:0 0 8px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary);max-width:82ch}
-.smc-iso-more{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
+.smc-iso-more{margin-top:2px;border-top:1px solid var(--dsw-alias-border-l1)}
 .smc-iso-catlist{display:flex;flex-direction:column;gap:4px;margin:6px 0 4px;max-height:260px;overflow:auto}
 .smc-iso-catrow{display:flex;gap:10px;font-size:11.5px;line-height:1.6}
 .smc-iso-catname{flex:0 0 12em;color:var(--dsw-alias-label-secondary)}
 .smc-iso-catskills{flex:1;min-width:0;color:var(--dsw-alias-label-primary);word-break:break-word}
-.smc-iso-more summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.smc-iso-more summary{display:flex;align-items:center;gap:6px;padding:7px 8px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);border-radius:6px}
 .smc-iso-more p{margin:4px 0 6px;max-width:88ch}
+.smc-iso-reset{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 8px}
+.smc-iso-reset-hint{font-size:11px}
 /* 矩阵 */
 .smc-mx-wrap{overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;max-height:calc(100vh - 340px)}
 .smc-mx{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;table-layout:fixed}
@@ -2098,9 +2225,9 @@ window.__ModuleLoader__.load({
 .smc-mx-always{font-size:12px;font-weight:700;color:var(--dsw-alias-brand-primary);opacity:.5}
 .smc-mx-off{color:var(--dsw-alias-label-secondary);font-size:11px}
 .smc-mx-cell.is-fallback .smc-mx-box{box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, transparent)}
-.smc-mx-box{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:center;justify-items:center;gap:3px;width:100%;height:34px;padding:0 6px;cursor:pointer}
+.smc-mx-box{display:flex;align-items:center;justify-content:center;gap:2px;width:100%;height:34px;padding:0 4px;cursor:pointer}
 .smc-mx-box input{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
-.smc-mx-pct{font-size:10px;color:var(--dsw-alias-label-secondary);text-align:right;font-variant-numeric:tabular-nums;min-width:0}
+.smc-mx-pct{font-size:10px;color:var(--dsw-alias-label-secondary);text-align:right;font-variant-numeric:tabular-nums;width:2.4em;flex:0 0 auto}
 .smc-mx-pct.is-on{color:var(--dsw-alias-brand-primary)}
 .smc-mx-pct.is-strong{font-weight:650}
 .smc-mx-tools{display:flex;gap:2px;margin-top:1px;opacity:0;transition:opacity .12s ease}
