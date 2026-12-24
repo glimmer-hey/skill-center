@@ -91,8 +91,18 @@ git push -u origin fix/your-change
 ```
 
 > 当前插件的 package `name` 为 `@glimmer-hey/skill-center`，本地以 `file:` 源码链接安装，公共 npm 只负责对外分发；客户端模块 id 必须与包名一致。不要把 GitHub 私钥或密码提交到仓库，也不要通过放宽安全校验来「修通」安装。
->
-> 对外发布：`npm publish`（需本机输入 2FA 验证码），发布后回读 `registry.npmjs.org` 确认 `dist-tags.latest` 指向新版本；本机仍保持 `file:` 安装，不用 npm 版覆盖本地。
+
+#### npm 发布只走 Trusted Publishing（不要再用 2FA 验证码）
+
+npm 上这个包的发布权限绑的是 GitHub OIDC，发布由 `.github/workflows/publish.yml` 完成：
+
+- 触发方式二选一：推 `v*` 标签，或在仓库目录执行 `gh workflow run publish.yml --ref main`。
+- 工作流先跑 `node --test tests/*.test.mjs`，通过后才 `npm publish --provenance --access public`；测试挂了就不发，这是发布前的闸门，不要绕过。
+- 全程没有长期令牌，也不需要人工输入验证码。`--auth-type=web` 与浏览器登录**都不能**授权发布：会话令牌只够读，publish 仍会返回 `EOTP`，别再绕这一圈。
+- 绑定信息在 npm 包设置页的 **Trusted Publisher** 一节：Provider 选 GitHub Actions，仓库 `glimmer-hey/skill-center`，workflow 文件名 `publish.yml`，环境留空。新建的绑定会显示 `Pending validation`，验证方式就是**在期限内成功发布一次**。
+- 发布后回读 `registry.npmjs.org` 确认 `dist-tags.latest` 指向新版本；`latest` 与具体版本端点都可能延迟几分钟，直查 `/@scope%2Fname/<version>` 比等标签刷新更快。
+- **两次算出的 `shasum` 不一致是正常的**：tarball 里的文件时间戳参与哈希，本地 `npm pack` 与 CI 构建必然不同。判断内容一致看 `integrity` 与包页面的 provenance，不看 `shasum`。
+- 本机仍保持 `file:` 安装，不用 npm 版覆盖本地。
 
 ## 功能与规则概览
 
