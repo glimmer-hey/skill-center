@@ -18,8 +18,11 @@ test('every component referenced by h(...) is defined in the bundle', () => {
 
 test('stats and actions share one row; filters stay separate', () => {
   const src = fs.readFileSync(path.join(here, '..', 'client.js'), 'utf8')
-  // 统计四格一行，动作组在同排右侧；两者都不随视口宽度改变列数。
-  assert.match(src, /\.smc-kpis\{[^}]*grid-template-columns:repeat\(4,/)
+  // 统计格与动作组同排；统计格的列数固定为统计项数，不随视口宽度改变。
+  // 数出统计条上有几个 Kpi，列数必须与之相等，否则最后一项会单独掉到第二行。
+  const kpiCount = [...src.matchAll(/h\(Kpi, \{/g)].length
+  assert.ok(kpiCount >= 4, '统计条至少四项')
+  assert.match(src, new RegExp('\\.smc-kpis\\{[^}]*grid-template-columns:repeat\\(' + kpiCount + ','))
   assert.match(src, /\.smc-topline\{[^}]*display:flex/)
   assert.match(src, /\.smc-actions\{[^}]*display:flex/)
   const overrides = [...src.matchAll(/@media[^{]*\{[^}]*\.smc-kpis[^}]*\}/g)]

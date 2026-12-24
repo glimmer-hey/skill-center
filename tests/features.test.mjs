@@ -305,7 +305,8 @@ test('fixed frame: only the list scrolls; baseline left rail; drawer body is the
   assert.match(css, /\.smc-root\{[^}]*max-height:calc\(100vh - 44px\);overflow:hidden/)
   assert.match(css, /\.smc-content\{[^}]*max-height:calc\(100vh - 196px\);overflow-y:auto;overscroll-behavior:contain/)
   assert.match(css, /\.smc-content>\*\{flex:0 0 auto;min-height:0\}/)
-  assert.match(css, /\.smc-toolbar\{[^}]*display:flex/)
+  // 筛选栏是固定框架的一部分，不随列表滚动；用 flex 还是 grid 排是排版细节，不锁。
+  assert.match(css, /\.smc-toolbar\{[^}]*display:(flex|grid)/)
   assert.match(css, /\.smc-drawer-body\{[^}]*overflow-y:auto;overscroll-behavior:contain/)
   assert.equal(src.includes('smc-drawer-listpane'), false)
   const drawer = src.slice(src.indexOf('function DetailDrawer('), src.indexOf('const PACK_ACTIVE'))

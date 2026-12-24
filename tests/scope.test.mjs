@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { scopeOf, setScope, visibleAt, reconcileSkills } from '../lib/state.js'
+import { scopeOf, setScope, visibleAt, reconcileSkills, applyScopeAt } from '../lib/state.js'
 import { createLocalProvider } from '../lib/local-skills.js'
 
 test('scope: default is global, scoped needs at least one root', () => {
@@ -32,6 +32,68 @@ test('visibleAt matches the root itself and anything below it', () => {
   assert.equal(visibleAt(scope, '/w/two'), false)
   assert.equal(visibleAt(scope, ''), true, '没有 cwd 时不要一刀切藏起来')
   assert.equal(visibleAt({ mode: 'global', roots: [] }, '/anywhere'), true)
+})
+
+test('scope: the blacklist is the exact inverse of the whitelist', () => {
+  const state = {}
+  setScope(state, 'demo', { mode: 'except', roots: ['/w/one'] })
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'except', roots: ['/w/one'] })
+  const scope = scopeOf(state, 'demo')
+  // Excluded means excluded for the whole subtree, and nowhere else.
+  assert.equal(visibleAt(scope, '/w/one'), false)
+  assert.equal(visibleAt(scope, '/w/one/deep/er'), false)
+  assert.equal(visibleAt(scope, '/w/one-ish'), true, '前缀相同的兄弟目录不算命中')
+  assert.equal(visibleAt(scope, '/w/two'), true)
+  assert.equal(visibleAt(scope, ''), true, '没有 cwd 时不要一刀切藏起来')
+  // An empty blacklist restricts nothing, so it is not worth storing.
+  setScope(state, 'demo', { mode: 'except', roots: [] })
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'global', roots: [] })
+  assert.equal(state.scopes.demo, undefined)
+})
+
+test('applyScopeAt answers "can this workspace see it" in the fewest modes', () => {
+  const state = {}
+  const at = (name, root) => visibleAt(scopeOf(state, name), root)
+
+  // Hiding a global skill at one workspace must not enumerate the others.
+  let r = applyScopeAt(state, ['demo'], '/w/one', false)
+  assert.deepEqual(r.changed, ['demo'])
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'except', roots: ['/w/one'] })
+  assert.equal(at('demo', '/w/one'), false)
+  assert.equal(at('demo', '/w/two'), true, '新建的工作区也还看得见')
+
+  // Asking for what already holds changes nothing, so a batch is idempotent.
+  assert.deepEqual(applyScopeAt(state, ['demo'], '/w/one', false).changed, [])
+  assert.deepEqual(applyScopeAt(state, ['demo'], '/w/two', true).changed, [])
+
+  // Granting it back removes the exception, and an empty blacklist is global.
+  r = applyScopeAt(state, ['demo'], '/w/one', true)
+  assert.deepEqual(r.changed, ['demo'])
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'global', roots: [] })
+
+  // Whitelist arithmetic: adding a workspace extends, removing one shrinks.
+  setScope(state, 'demo', { mode: 'scoped', roots: ['/w/one'] })
+  assert.deepEqual(applyScopeAt(state, ['demo'], '/w/two', true).changed, ['demo'])
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'scoped', roots: ['/w/one', '/w/two'] })
+  assert.deepEqual(applyScopeAt(state, ['demo'], '/w/one', false).changed, ['demo'])
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'scoped', roots: ['/w/two'] })
+})
+
+test('applyScopeAt refuses to leave a skill visible nowhere', () => {
+  const state = {}
+  setScope(state, 'demo', { mode: 'scoped', roots: ['/w/one'] })
+  const r = applyScopeAt(state, ['demo'], '/w/one', false)
+  assert.deepEqual(r.changed, [], '唯一可见的工作区不能靠隐藏移除')
+  assert.deepEqual(r.skipped, [{ name: 'demo', reason: 'ONLY_ROOT' }])
+  assert.deepEqual(scopeOf(state, 'demo'), { mode: 'scoped', roots: ['/w/one'] }, '状态没被改写')
+})
+
+test('applyScopeAt handles a batch and ignores junk names', () => {
+  const state = {}
+  const r = applyScopeAt(state, ['a', 'b', '', null], '/w/one', false)
+  assert.deepEqual(r.changed, ['a', 'b'])
+  assert.deepEqual(scopeOf(state, 'a'), { mode: 'except', roots: ['/w/one'] })
+  assert.deepEqual(applyScopeAt(state, ['a'], '', false).changed, [], '没有工作区就不动')
 })
 
 test('provider hides a scoped skill outside its workspaces', async () => {

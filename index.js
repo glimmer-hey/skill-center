@@ -35,6 +35,7 @@ export function apply(ctx) {
   const market = createMarket({ dataDir, harnessHome, userSkillsRoot: path.join(os.homedir(), '.agents', 'skills') })
   const packs = createPackStore(dataDir, { pluginDir })
   const runtime = { revision: 0 }
+
   // Two jobs share one provider:
   // 1) the localized open-pstack pack shipped inside this package is served
   //    in place, so the 69 skills exist exactly once on disk (no copy into

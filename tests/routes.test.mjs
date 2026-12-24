@@ -465,3 +465,80 @@ test('update-skill refuses skills without an updatable origin', async () => {
   const bad = await call(routes, 'update-skill', { method: 'POST', body: { name: 'Bad Name' } })
   assert.equal(bad.status, 400)
 })
+
+// A workspace only counts as a link target when the host recorded it AND a
+// session actually started there, so the fixture writes both records.
+function writeWorkspaces(home, roots) {
+  const store = path.join(home, 'storages')
+  const sessions = path.join(store, 'session_projcache', 'sessions')
+  fs.mkdirSync(sessions, { recursive: true })
+  fs.writeFileSync(
+    path.join(store, 'workspace.json'),
+    JSON.stringify({ tables: { workspaces: roots.map((p) => ({ path: p, updatedAt: Date.now() })) } }),
+    'utf8',
+  )
+  roots.forEach((p, i) => {
+    fs.writeFileSync(path.join(sessions, 's' + i + '.json'), JSON.stringify({ record: { identity: { cwd: p } } }), 'utf8')
+  })
+}
+
+test('set-scope-at answers per workspace and never widens a skill by accident', async () => {
+  const home = tmpdir()
+  const one = tmpdir()
+  writeWorkspaces(home, [one])
+  const sk = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: 单元测试与回归\n---\nbody\n')
+  const { routes, store } = makeHarness([sk], home, { harnessHome: home })
+
+  // Hiding a global skill at its own workspace needs a blacklist, not a
+  // one-item whitelist, so a workspace created later still sees it.
+  const off = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: one, visible: false } })
+  assert.equal(off.status, 200)
+  assert.deepEqual(off.body.changed, ['alpha'])
+  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one] })
+
+  // Repeating it is a no-op, so a stray second click cannot flip the state.
+  const again = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: one, visible: false } })
+  assert.deepEqual(again.body.changed, [])
+  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one] })
+
+  const on = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: one, visible: true } })
+  assert.deepEqual(on.body.changed, ['alpha'])
+  assert.equal(store.load().scopes.alpha, undefined, '恢复可见就是回到全局')
+
+  const bad = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: '/nowhere/else', visible: false } })
+  assert.equal(bad.status, 400, '没登记过的工作区不能当目标')
+  const junk = await call(routes, 'set-scope-at', { method: 'POST', body: { names: [], root: one, visible: false } })
+  assert.equal(junk.status, 400)
+})
+
+test('snapshot reports what the advertised catalog costs, and what 只露名字 would save', async () => {
+  const home = tmpdir()
+  const a = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: 单元测试与回归\n---\nbody alpha\n')
+  const b = makeSkill(home, 'beta', '---\nname: beta\ndescription: 一个很短的名字\n---\nbody beta\n')
+  const { routes, store } = makeHarness([a, b], home)
+
+  const snap = await call(routes, 'snapshot')
+  assert.equal(snap.status, 200)
+  assert.ok(snap.body.contextTokens > 0, '目录占用要有数')
+  assert.ok(snap.body.contextTokensBare > 0)
+  assert.ok(
+    snap.body.contextTokensBare < snap.body.contextTokens,
+    '只露名字比带简介便宜，差额就是可省的部分',
+  )
+
+  // A skill switched to 只露名字 must drop out of the full-cost sum, otherwise
+  // the number would describe a catalog nobody is running.
+  const state = store.load()
+  state.tiers = { alpha: 'name-only' }
+  store.save(state)
+  const after = await call(routes, 'snapshot')
+  assert.ok(after.body.contextTokens < snap.body.contextTokens, '切到只露名字后目录占用要下降')
+
+  // A model-invisible skill costs nothing at all.
+  const off = store.load()
+  off.tiers = { alpha: 'off', beta: 'off' }
+  store.save(off)
+  const none = await call(routes, 'snapshot')
+  assert.equal(none.body.contextTokens, 0)
+  assert.equal(none.body.contextTokensBare, 0)
+})
