@@ -167,7 +167,7 @@ test('auto category is recomputed when a skill description changes, manual ones 
 
   reconcileSkills(state, [skill('合并、拆分 PDF 文件')])
   const first = state.assignments['brand-new-tool']
-  assert.equal(first.categoryId, 'files-automation')
+  assert.equal(first.categoryId, 'platform', '并类后归到平台、工具与自动化')
   assert.ok(first.fingerprint, '自动归属应记录指纹')
 
   // 描述变了 → 重算

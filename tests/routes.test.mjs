@@ -482,30 +482,32 @@ function writeWorkspaces(home, roots) {
   })
 }
 
-test('hiding one project writes a blacklist, so a new workspace still sees the skill', async () => {
-  // 逐工作区勾选那份接口已随批量条一起删除；同样的意图现在由抽屉里的
-  // 「仅在这些可见 / 除这些之外」表达，规则必须一致：只藏一个项目时写黑名单，
-  // 不能写成只有一项的白名单——否则将来新建的工作区会无辜地看不到它。
+test('scopes can only be written through the reviewed batch route', async () => {
+  // 单技能的 set-scope 已随「只按分类管隔离」删除：范围只能由矩阵推导、经
+  // scope-apply 一次写入，这样「谁能改范围」只有一个入口，也必然带快照。
   const home = tmpdir()
   const one = tmpdir()
   writeWorkspaces(home, [one])
   const sk = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: 单元测试与回归\n---\nbody\n')
   const { routes, store } = makeHarness([sk], home, { harnessHome: home })
 
-  const off = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'except', roots: [one] } })
-  assert.equal(off.status, 200)
-  // 抽屉里点的是人做的决定，要带手改标记，之后的矩阵重算才绕开它
-  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one], manual: true })
+  assert.equal(
+    routes.some((r) => r.path === `${ROUTE_PREFIX}/set-scope`), false,
+    '单技能范围写接口不该存在'
+  )
 
-  // 抽屉里点「恢复全局」就是删掉这条限制
-  const on = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'global' } })
-  assert.equal(on.status, 200)
-  assert.equal(store.load().scopes.alpha, undefined, '恢复可见就是回到全局')
+  const batch = await call(routes, 'scope-apply', {
+    method: 'POST',
+    body: { decisions: [{ name: 'alpha', mode: 'except', roots: [one] }] },
+  })
+  assert.equal(batch.status, 200)
+  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one] })
+  assert.ok(store.load().scopeHistory, '写盘前必须留快照，否则没有撤销')
 
-  const bad = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'except', roots: ['/nowhere/else'] } })
-  assert.equal(bad.status, 400, '没登记过的工作区不能当目标')
-  const junk = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'except', roots: [] } })
-  assert.equal(junk.status, 400, '空的限制没有意义')
+  const bad = await call(routes, 'scope-apply', { method: 'POST', body: { decisions: [{ name: 'alpha', mode: 'except', roots: ['/nowhere/else'] }] } })
+  assert.equal(bad.status, 200, '未登记的工作区会被过滤掉')
+  // 过滤后一个目标都不剩，等于没有限制：条目被删掉而不是留个空壳
+  assert.equal(store.load().scopes.alpha, undefined, '过滤后没有目标就等于恢复全局')
 })
 
 test('snapshot reports what the advertised catalog costs, and what 只露名字 would save', async () => {

@@ -9,7 +9,7 @@ import { createStateStore, reconcileSkills, STATE_VERSION } from '../lib/state.j
 import { moveSkillToTrash, SkillTrashError } from '../lib/trash.js'
 import { createRoutes, ROUTE_PREFIX } from '../lib/routes.js'
 import { readInvocationFlags } from '../lib/frontmatter.js'
-import { provenanceOf, sceneCategoryFor, sourceGroupFor, buildSourceIndex, switchSummary, SOURCE_LEVEL1, DEFAULT_CATEGORIES } from '../lib/categories.js'
+import { provenanceOf, sceneCategoryFor, sourceGroupFor, buildSourceIndex, switchSummary, SOURCE_LEVEL1, DEFAULT_CATEGORIES, classify } from '../lib/categories.js'
 import vm from 'node:vm'
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'smc-feature-')) }
@@ -159,8 +159,8 @@ test('provenance, functional categories and two-level source index stay independ
   assert.equal(provenanceOf({ source: 'bundled', provider: 'mystery', path: '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/foo/SKILL.md' }), 'official')
   assert.equal(provenanceOf({ source: 'bundled', provider: 'guizang-design', path: '/Users/x/.dsh/profiles/desktop/node_modules/dsh-guizang-design/skills/a/SKILL.md' }), 'third-party-plugin')
   assert.equal(provenanceOf({ source: 'user-agents', provider: 'universal-plugin-hub-skills', path: '/Users/x/.agents/skills/a/SKILL.md' }), 'local')
-  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF' }), 'files-automation')
-  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF', source: 'bundled', provider: 'dsh-office' }), 'files-automation')
+  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF' }), 'platform')
+  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF', source: 'bundled', provider: 'dsh-office' }), 'platform')
   assert.equal(sceneCategoryFor({ name: 'guizang-ppt-skill', description: 'PPT 幻灯片', source: 'bundled', provider: 'guizang-design' }), 'writing-design')
   assert.equal(sceneCategoryFor({ name: 'principle-attack-the-premise', description: '先验证前提' }), 'principle-verify')
 
@@ -315,4 +315,17 @@ test('fixed frame: only the list scrolls; baseline left rail; drawer body is the
   assert.ok(drawer.includes('SKILL.md 原文'))
   assert.equal(drawer.includes('DrawerCatalog'), false)
   assert.match(drawer, /event\.deltaY < 0 \? inner\.scrollTop <= 0 : inner\.scrollTop >= max - 1/)
+})
+
+test('the curated category table still applies after the taxonomy was merged', () => {
+  // 人工表里写的是当年那套分类 id（code-comprehension / review / testing …）。
+  // 并类之后那些 id 不在现役分类里，若不先走退役映射，整张表会静默失效，
+  // 归属退回关键词打分——本机因此把「审查测试」类技能错分到代码实践。
+  const cat = (skill) => classify(skill, DEFAULT_CATEGORIES)
+  assert.equal(cat({ name: 'interrogate', description: '让几个对手尽力攻破你的改动' }), 'review-test', '退役 id review → 审查测试')
+  assert.equal(cat({ name: 'tdd', description: '先写一个会失败的测试' }), 'review-test', '退役 id testing → 审查测试')
+  assert.equal(cat({ name: 'how', description: '讲清一个子系统怎么运行' }), 'code', '退役 id code-comprehension → 代码')
+  assert.equal(cat({ name: 'babysit', description: '盯一个已开的 PR' }), 'delivery', '退役 id git-pr → 交付')
+  assert.equal(cat({ name: 'unslop', description: '去掉文字里的 AI 腔' }), 'writing-design', '退役 id writing → 写作视觉')
+  assert.equal(cat({ name: 'reflect', description: '从本次会话里提取长期经验' }), 'platform', '退役 id memory-learning → 平台')
 })

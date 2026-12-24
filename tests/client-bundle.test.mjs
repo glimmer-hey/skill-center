@@ -66,7 +66,9 @@ test('retired mechanisms stay removed: file switches and link routes', () => {
   assert.doesNotMatch(source, /applyInvocation|set-invocation/, '不得再出现写文件的开关调用')
   assert.doesNotMatch(source, /isolation-link|isolation-unlink/, '不得再出现软链隔离路由')
   assert.match(source, /set-tier/, '档位接口必须在位')
-  assert.match(source, /set-scope/, '作用域接口必须在位')
+  // 单技能的范围写接口随「只按分类批量管隔离」一起删除：范围只能来自矩阵。
+  assert.doesNotMatch(source, /set-scope'/, '不得再出现单技能范围写接口')
+  assert.match(source, /scope-apply/, '批量应用接口必须在位')
 })
 
 test('a broken view stays inside the panel instead of unmounting it', () => {

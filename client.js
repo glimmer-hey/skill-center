@@ -8,6 +8,25 @@ window.__ModuleLoader__.load({
     const NS = 'skill-center'
     const API = 'api/skill-center/'
 
+    /**
+     * 把前端错误送回插件自己的状态文件。
+     *
+     * 面板在挂载或副作用里抛错时，用户只会看到「进不去」，而控制台没人会开。
+     * 这里主动上报，排查时读 state.json 的 clientErrors 就有原文。
+     */
+    function reportClientError(kind, error) {
+      try {
+        const message = error && (error.message || String(error))
+        const stack = error && error.stack ? error.stack : ''
+        const body = JSON.stringify({ kind, message, stack })
+        fetch(new URL(API + 'client-error', document.baseURI).toString(), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        }).catch(() => {})
+      } catch {}
+    }
+
     function apiUrl(path, params) {
       const q = params ? new URLSearchParams(params).toString() : ''
       return new URL(API + path + (q ? '?' + q : ''), document.baseURI).toString()
@@ -33,7 +52,6 @@ window.__ModuleLoader__.load({
       snapshot: () => apiCall('snapshot'),
       detail: (name) => apiCall('detail', { params: { name } }),
       setTier: (name, tier) => apiCall('set-tier', { method: 'POST', body: { name, tier } }),
-      setScope: (name, mode, roots) => apiCall('set-scope', { method: 'POST', body: { name, mode, roots } }),
       isolation: () => apiCall('isolation'),
       usageScan: () => apiCall('usage-scan', { method: 'POST', body: {} }),
       scopeSuggest: () => apiCall('scope-suggest'),
@@ -432,36 +450,6 @@ window.__ModuleLoader__.load({
       return parts.slice(-2).join('/') || root
     }
 
-    /**
-     * Isolation is offered at two levels: the project (nearest `.git` above the
-     * workspace) and the individual workspaces inside it. The panel keeps them
-     * as one flat list of rows with a depth, so both the picker and the drawer
-     * read the same structure.
-     */
-    function isolationRows(targets) {
-      const rows = []
-      for (const unit of Array.isArray(targets) ? targets : []) {
-        if (!unit || typeof unit.root !== 'string' || !unit.root) continue
-        rows.push({ root: unit.root, label: unit.name || shortRoot(unit.root), depth: 0, kind: 'project' })
-        if (unit.selfOnly === true) continue
-        for (const ws of Array.isArray(unit.workspaces) ? unit.workspaces : []) {
-          if (!ws || ws === unit.root) continue
-          rows.push({ root: ws, label: shortRoot(ws), depth: 1, kind: 'workspace' })
-        }
-      }
-      return rows
-    }
-
-    /**
-     * Does one project root see this skill? Mirrors the provider's rule so the
-     * list and the batch bar agree with what a session actually gets.
-     */
-    function scopeSeesAt(scope, root) {
-      if (!scope || scope.mode === 'global') return true
-      const listed = (scope.roots || []).includes(root)
-      return scope.mode === 'scoped' ? listed : !listed
-    }
-
     /** 一条已存的范围用中文说清：全局，还是只在/除了哪几个项目。 */
     function scopeWords(scope) {
       if (!scope || scope.mode === 'global') return '全局'
@@ -524,40 +512,9 @@ window.__ModuleLoader__.load({
         setDetail(null); setDetailError(''); setCopyState(''); setConfirmDelete(false); setDeleting(false)
         if (bodyRef.current) bodyRef.current.scrollTop = 0
         api.detail(s.name).then((d) => { if (alive) setDetail(d) }).catch((e) => { if (alive) setDetailError(e.message || String(e)) })
-        loadTargets()
         return () => { alive = false }
       }, [s.name])
 
-      // Visibility scope: a global skill is listed in every workspace; a scoped
-      // one only under the workspaces picked here. Enforced by the provider, so
-      // nothing is copied or linked on disk.
-      const [targets, setTargets] = useState(null)
-      const [scopeBusy, setScopeBusy] = useState(false)
-      const loadTargets = () => api.isolation()
-        .then((r) => setTargets(Array.isArray(r.targets) ? r.targets : []))
-        .catch(() => setTargets([]))
-      const targetRows = useMemo(() => isolationRows(targets), [targets])
-      const saveScope = async (mode, roots) => {
-        setScopeBusy(true)
-        try {
-          const r = await api.setScope(s.name, mode, roots)
-          if (!r || r.ok === false) { props.say((r && (r.error || r.message)) || '保存失败', 'error'); return }
-          props.say(mode === 'global' ? '已设为所有工作区可见：' + s.name : '已限定到 ' + roots.length + ' 个工作区：' + s.name)
-          await props.onReload()
-        } catch (e) { props.say(e.message || String(e), 'error') } finally { setScopeBusy(false) }
-      }
-      // One checkbox list, three meanings. The mode decides whether the picked
-      // workspaces are the only ones that see the skill or the only ones that
-      // do not, so the same list answers both questions without a second picker.
-      const scopeObj = s.scope || { mode: 'global', roots: [] }
-      const pickedRoots = scopeObj.roots || []
-      const toggleRoot = (root) => {
-        const next = pickedRoots.includes(root) ? pickedRoots.filter((r) => r !== root) : [...pickedRoots, root]
-        // Ticking the first box in "all workspaces" means "narrow it to these".
-        const mode = scopeObj.mode === 'global' ? 'scoped' : scopeObj.mode
-        saveScope(next.length ? mode : 'global', next)
-      }
-      const setScopeMode = (mode) => saveScope(mode, mode === 'global' ? [] : pickedRoots)
 
       const copyRaw = async () => {
         const text = detail ? (detail.raw || detail.content || '') : ''
@@ -651,64 +608,6 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'smc-muted', 'aria-label': '技能功能分类', title: '功能场景由插件按名称与简介自动判定，不能手动指定' },
                   (functionCat ? functionCat.name : (s.categoryName || '其他')) + '（自动）')),
             ),
-            s.tier !== null && s.tier !== undefined
-              ? h('div', { className: 'smc-iso-panel' },
-                h('div', { className: 'smc-iso-head' },
-                  h('span', { className: 'smc-invocation-title' }, '可见范围'),
-                h('span', { className: 'smc-muted' }, scopeObj.mode === 'global'
-                  ? '所有工作区都能看到'
-                  : scopeObj.mode === 'scoped'
-                    ? '只在勾选的 ' + pickedRoots.length + ' 个工作区可见'
-                    : '除勾选的 ' + pickedRoots.length + ' 个工作区外都可见')
-                ),
-                h('div', { className: 'smc-scope-actions', role: 'group', 'aria-label': '可见范围模式' },
-                  h('button', {
-                    type: 'button',
-                    className: 'smc-btn' + (scopeObj.mode === 'global' ? ' smc-btn--active' : ''),
-                    disabled: scopeBusy || scopeObj.mode === 'global',
-                    onClick: () => setScopeMode('global'),
-                  }, '所有工作区'),
-                  h('button', {
-                    type: 'button',
-                    className: 'smc-btn' + (scopeObj.mode === 'scoped' ? ' smc-btn--active' : ''),
-                    disabled: scopeBusy || pickedRoots.length === 0 || scopeObj.mode === 'scoped',
-                    title: pickedRoots.length === 0 ? '先在上面勾选工作区' : '只有勾选的工作区能看到',
-                    onClick: () => setScopeMode('scoped'),
-                  }, '仅勾选的'),
-                  h('button', {
-                    type: 'button',
-                    className: 'smc-btn' + (scopeObj.mode === 'except' ? ' smc-btn--active' : ''),
-                    disabled: scopeBusy || pickedRoots.length === 0 || scopeObj.mode === 'except',
-                    title: pickedRoots.length === 0 ? '先在上面勾选工作区' : '勾选的工作区看不到，其它都能看到',
-                    onClick: () => setScopeMode('except'),
-                  }, '除勾选的')
-                ),
-                targets === null
-                  ? h('p', { className: 'smc-muted' }, '读取工作区…')
-                  : targetRows.length === 0
-                    ? h('p', { className: 'smc-muted' }, '没有可分配的项目。')
-                    : h('div', { className: 'smc-iso-list' }, ...targetRows.map((row) => {
-                      const on = pickedRoots.includes(row.root)
-                      const shows = scopeSeesAt(scopeObj, row.root)
-                      return h('label', {
-                        key: row.root,
-                        className: 'smc-iso-row smc-iso-row--pick' + (row.depth > 0 ? ' smc-iso-row--child' : ''),
-                        title: row.root,
-                      },
-                        h('input', {
-                          type: 'checkbox',
-                          checked: on,
-                          disabled: scopeBusy,
-                          onChange: () => toggleRoot(row.root),
-                        }),
-                        h('span', { className: 'smc-iso-name' }, row.label),
-                        row.depth === 0 ? h('span', { className: 'smc-iso-kind' }, '项目') : null,
-                        on ? h('span', { className: 'smc-iso-tag' }, '已勾选') : null,
-                        h('span', { className: 'smc-iso-tag' + (shows ? '' : ' smc-iso-tag--off') }, shows ? '可见' : '不可见')
-                      )
-                    }))
-              )
-              : null,
             h('details', { className: 'smc-detail-more' },
               h('summary', null, '技术属性、路径与索引详情'),
               h('div', { className: 'smc-detail-attrs' },
@@ -1115,8 +1014,6 @@ window.__ModuleLoader__.load({
      * 页面自己不算归属——每次勾选都让服务端用与写盘同一套规则算一遍改动数，
      * 免得预览和最终结果分家。
      */
-    const PIN_MODES = { follow: '跟随分类', global: '全局', custom: '自定义' }
-
     /**
      * 列头用的短名。表宽有限，只能放五个字左右，但「原则」下面有三类，
      * 砍掉后缀会造成三列同名——所以重名时改用「前段·次段」来区分。
@@ -1143,13 +1040,9 @@ window.__ModuleLoader__.load({
       const [suggest, setSuggest] = useState(null)
       const [units, setUnits] = useState([])
       const [claims, setClaims] = useState(null)
-      const [pins, setPins] = useState(null)
       const [plan, setPlan] = useState(null)
-      const [tab, setTab] = useState('matrix')
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
-      const [query, setQuery] = useState('')
-      const [openRow, setOpenRow] = useState('')
       const [renaming, setRenaming] = useState('')
       const [renameText, setRenameText] = useState('')
       const [splitting, setSplitting] = useState('')
@@ -1170,20 +1063,12 @@ window.__ModuleLoader__.load({
             const table = {}
             if (draft && draft.claims && Object.keys(draft.claims).length) {
               for (const [root, list] of Object.entries(draft.claims)) table[root] = new Set(list)
-              const pinned = {}
-              for (const [name, v] of Object.entries(draft.pins || {})) pinned[name] = { mode: v.mode, roots: v.roots || [] }
-              setPins(pinned)
               setTouchedRows(new Set(Array.isArray(draft.touched) ? draft.touched : []))
               setDraftAt(draft.at || 0)
             } else {
               for (const p of (sug && sug.profiles) || []) {
                 table[p.root] = new Set(((p.claims || []).map((c) => c.categoryId)).filter(Boolean))
               }
-              const pinned = {}
-              for (const [name, v] of Object.entries((sug && sug.stored) || {})) {
-                if (v && v.manual) pinned[name] = { mode: v.mode, roots: v.roots || [] }
-              }
-              setPins(pinned)
             }
             setClaims(table)
           })
@@ -1193,32 +1078,32 @@ window.__ModuleLoader__.load({
 
       // 勾选变了就让服务端算一遍「要写几条」。节流 180ms，拖一串格子只发一次。
       useEffect(() => {
-        if (!claims || !pins) return
+        if (!claims) return
         let alive = true
         const timer = setTimeout(() => {
           const table = {}
           for (const [root, set] of Object.entries(claims)) table[root] = [...set]
-          api.scopePlan(table, pins)
+          api.scopePlan(table, {})
             .then((r) => { if (alive && r) { setPlan(r); setError('') } })
             .catch((e) => { if (alive) setError(e.message || String(e)) })
         }, 180)
         return () => { alive = false; clearTimeout(timer) }
-      }, [claims, pins, planNonce])
+      }, [claims, planNonce])
 
       // 勾了但还没确定的，防抖存草稿：只为刷新页面后判断还在，不影响可见性。
       useEffect(() => {
-        if (!claims || !pins) return
-        if (touchedRows.size === 0 && Object.keys(pins).length === 0) return
+        if (!claims) return
+        if (touchedRows.size === 0) return
         let alive = true
         const timer = setTimeout(() => {
           const table = {}
           for (const [root, set] of Object.entries(claims)) table[root] = [...set]
-          api.draftSave(table, pins, [...touchedRows])
+          api.draftSave(table, {}, [...touchedRows])
             .then((r) => { if (alive && r && r.ok) setDraftAt(r.savedAt) })
             .catch(() => {})
         }, 600)
         return () => { alive = false; clearTimeout(timer) }
-      }, [claims, pins, touchedRows])
+      }, [claims, touchedRows])
 
       const markTouched = (root) => setTouchedRows((prev) => {
         if (prev.has(root)) return prev
@@ -1250,20 +1135,6 @@ window.__ModuleLoader__.load({
           return next
         })
       }
-      const setPin = (name, value) => setPins((prev) => {
-        const next = { ...prev }
-        if (value) next[name] = value
-        else delete next[name]
-        return next
-      })
-      const flipPinRoot = (name, root) => {
-        const pin = pins[name]
-        const roots = new Set(pin && Array.isArray(pin.roots) ? pin.roots : [])
-        if (roots.has(root)) roots.delete(root)
-        else roots.add(root)
-        setPin(name, { mode: 'scoped', roots: [...roots] })
-      }
-
       const refreshAdvice = async () => {
         if (busy) return
         setBusy('refresh'); setError('')
@@ -1308,7 +1179,7 @@ window.__ModuleLoader__.load({
         if (changed.length === 0) { setError('没有改动'); return }
         setBusy('apply'); setError('')
         try {
-          const r = await api.scopeApply(changed.map((d) => ({ name: d.name, mode: d.mode, roots: d.roots, manual: d.manual })))
+          const r = await api.scopeApply(changed.map((d) => ({ name: d.name, mode: d.mode, roots: d.roots })))
           if (!r || r.ok === false) { setError((r && r.error) || '应用失败'); return }
           props.say?.('已写入 ' + r.applied + ' 条可见范围，可用「撤销上次配置」还原', 'ok')
           try { await api.draftClear() } catch {}
@@ -1335,6 +1206,8 @@ window.__ModuleLoader__.load({
 
       const categories = (suggest && suggest.categories) || []
       const profiles = (suggest && suggest.profiles) || []
+      const decisions = (plan && plan.decisions) || []
+      const stats = (plan && plan.stats) || { changed: 0, skills: 0, limited: 0, manual: 0, unclaimed: 0 }
       const coverage = useMemo(() => {
         const map = new Map()
         for (const p of profiles) map.set(p.root, new Map((p.rows || []).map((r) => [r.categoryId, r.coverage])))
@@ -1342,30 +1215,51 @@ window.__ModuleLoader__.load({
       }, [profiles])
       const thinRoots = useMemo(() => new Set((((suggest || {}).skippedProjects) || []).map((p) => p.root)), [suggest])
       const colLabels = useMemo(() => columnLabels(categories), [categories])
-      const decisions = (plan && plan.decisions) || []
-      const stats = (plan && plan.stats) || { changed: 0, skills: 0, limited: 0, manual: 0, unclaimed: 0 }
-      const shown = useMemo(() => {
-        const q = query.trim().toLowerCase()
-        if (!q) return decisions
-        return decisions.filter((d) => d.name.toLowerCase().includes(q)
-          || String(d.categoryName || '').toLowerCase().includes(q))
-      }, [decisions, query])
+      // 每一列有多少个技能：勾这一列就是一次动这么多条，先让数看着就知道分量。
+      // 兜底来的格子：分类没人认领时系统替你挑了一个项目，要标出来
+      const fallbackSet = useMemo(() => {
+        const set = new Set()
+        for (const f of (suggest && suggest.fallback) || []) set.add(f.categoryId + '|' + f.root)
+        return set
+      }, [suggest])
+      const colCounts = useMemo(() => {
+        const map = new Map()
+        for (const d of decisions) map.set(d.categoryId || '', (map.get(d.categoryId || '') || 0) + 1)
+        return map
+      }, [decisions])
+      // 每个分类里有哪些技能：只读展示，用来核对分类判得准不准
+      const byCategory = useMemo(() => {
+        const map = new Map()
+        for (const d of decisions) {
+          const key = d.categoryId || ''
+          if (!map.has(key)) map.set(key, [])
+          map.get(key).push(d.name)
+        }
+        for (const list of map.values()) list.sort((a, b) => a.localeCompare(b))
+        return map
+      }, [decisions])
 
       const pending = stats.changed
       const minCorpus = (suggest && suggest.rule && suggest.rule.minCorpus) || 8000
 
       /* ── 矩阵：列头点一下整列勾上/清掉，行头管项目本身 ── */
+      // 一个技能都没有的分类不占列：空列只会让表更宽，勾它也不会改变任何东西
+      const exemptIds = new Set((suggest && suggest.exempt) || [])
+      // 只保留「受隔离管」且有技能的列：豁免类固定全局，占一列只会让人以为能勾
+      const columns = categories.filter((c) => (colCounts.get(c.id) || 0) > 0 && !exemptIds.has(c.id))
       const headNode = h('thead', null, h('tr', null,
         h('th', { className: 'smc-mx-proj' }, h('span', { className: 'smc-mx-th' }, '项目')),
         h('th', { className: 'smc-mx-chars' }, h('span', { className: 'smc-mx-th' }, '语料')),
-        ...categories.map((c, i) => {
+        ...columns.map((c, i) => {
           const on = units.some((u) => (claims?.[u.root] || new Set()).has(c.id))
           return h('th', { key: c.id, className: 'smc-mx-col' + (on ? ' is-on' : '') },
             h('button', {
               type: 'button', className: 'smc-mx-colbtn',
-              title: c.name + '：点一下把这一列全部勾上或清掉',
+              title: c.name + '（' + (colCounts.get(c.id) || 0) + ' 个技能）：点一下把这一列全部勾上或清掉',
               onClick: () => flipColumn(c.id, !units.every((u) => (claims?.[u.root] || new Set()).has(c.id))),
-            }, colLabels[i] || c.name))
+            },
+              h('span', { className: 'smc-mx-collabel' }, colLabels[i] || c.name),
+              h('span', { className: 'smc-mx-colcount' }, (colCounts.get(c.id) || 0) + ' 个')))
         })))
 
       const rowNode = (u) => {
@@ -1408,18 +1302,22 @@ window.__ModuleLoader__.load({
                 onClick: () => editProject('remove', u.root, ''),
               }, '移出'))),
           h('td', { className: 'smc-mx-chars' }, (prof.chars / 1000).toFixed(1) + 'k'),
-          ...categories.map((c) => {
+          ...columns.map((c) => {
             const on = (claims?.[u.root] || new Set()).has(c.id)
             const pct = cov.get(c.id) || 0
-            return h('td', { key: c.id, className: 'smc-mx-cell' + (on ? ' is-on' : '') },
-              h('label', { className: 'smc-mx-box', title: (u.name || u.root) + ' × ' + c.name + '：' + (pct > 0 ? '覆盖率 ' + Math.round(pct * 100) + '%' : '没有命中关键词') },
+            const fb = fallbackSet.has(c.id + '|' + u.root)
+            const hint = (u.name || u.root) + ' × ' + c.name + '：'
+              + (pct > 0 ? '覆盖率 ' + Math.round(pct * 100) + '%' : '没有命中关键词')
+              + (fb ? '（兜底：这一类没有更强的项目，系统替你挑的）' : '')
+            return h('td', { key: c.id, className: 'smc-mx-cell' + (on ? ' is-on' : '') + (fb ? ' is-fallback' : '') },
+              h('label', { className: 'smc-mx-box', title: hint },
                 h('input', {
                   type: 'checkbox', checked: on,
                   onChange: () => flipClaim(u.root, c.id),
                   'aria-label': (u.name || u.root) + ' 要 ' + c.name,
                 }),
                 h('span', { className: 'smc-mx-pct' + (on ? ' is-on' : '') + (pct >= 0.25 ? ' is-strong' : '') },
-                  pct > 0 ? Math.round(pct * 100) : '·'))
+                  pct > 0 ? Math.round(pct * 100) + '%' : '·'))
             )
           }))
       }
@@ -1428,7 +1326,7 @@ window.__ModuleLoader__.load({
         const children = (u.workspaces || []).filter((dir) => dir !== u.root && dir.startsWith(u.root + '/'))
         if (splitting !== u.root || children.length === 0) return null
         return h('tr', { key: u.root + ':split' },
-          h('td', { className: 'smc-mx-splitcell', colSpan: 2 + categories.length },
+          h('td', { className: 'smc-mx-splitcell', colSpan: 2 + columns.length },
             h('div', { className: 'smc-mx-split' },
               h('span', null, '选一个子目录单独成行：'),
               children.map((dir) => h('button', {
@@ -1441,56 +1339,6 @@ window.__ModuleLoader__.load({
         h('table', { className: 'smc-mx' }, headNode,
           h('tbody', null, ...units.flatMap((u) => [rowNode(u), splitRow(u)].filter(Boolean)))))
       /* ── 单个技能 ── */
-      const skillNode = (d) => {
-        const pin = pins && pins[d.name] ? pins[d.name] : null
-        const mode = !pin ? 'follow' : (pin.mode === 'global' ? 'global' : 'custom')
-        const open = openRow === d.name
-        const visibleRoots = units.map((u) => u.root).filter((root) => (d.mode === 'global'
-          ? true
-          : (d.roots || []).includes(root) === (d.mode === 'scoped')))
-        return h('div', { key: d.name, className: 'smc-skill-row' },
-          h('div', { className: 'smc-skill-main' },
-            h('span', { className: 'smc-skill-name', title: d.name }, d.name),
-            h('span', { className: 'smc-skill-cat' }, d.categoryName || '未分类'),
-            h('span', { className: 'smc-skill-now' + (pin ? ' is-pin' : '') + (d.changed ? ' is-pending' : '') },
-              scopeWords(d) + (d.changed ? ' · 待写入' : '')),
-            h('select', {
-              className: 'smc-select smc-skill-pick', value: mode,
-              'aria-label': d.name + ' 的归属方式',
-              onChange: (e) => {
-                const next = e.target.value
-                if (next === 'follow') { setPin(d.name, null); setOpenRow(''); return }
-                if (next === 'global') { setPin(d.name, { mode: 'global', roots: [] }); setOpenRow(''); return }
-                setPin(d.name, { mode: 'scoped', roots: visibleRoots })
-                setOpenRow(d.name)
-              },
-            },
-              h('option', { value: 'follow' }, PIN_MODES.follow),
-              h('option', { value: 'global' }, PIN_MODES.global),
-              h('option', { value: 'custom' }, PIN_MODES.custom))),
-          open && pin && pin.mode !== 'global'
-            ? h('div', { className: 'smc-skill-roots' },
-              units.map((u) => h('label', { key: u.root, className: 'smc-skill-roothit' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: (pin.roots || []).includes(u.root),
-                  onChange: () => flipPinRoot(d.name, u.root),
-                }),
-                u.name || shortRoot(u.root))),
-              h('span', { className: 'smc-muted' }, '一个都不勾 = 这一项对所有项目隐藏'))
-            : null)
-      }
-
-      const skillsNode = h('div', { className: 'smc-skill-list' },
-        h('div', { className: 'smc-skill-listhead' },
-          h('input', {
-            className: 'smc-input', type: 'search', value: query,
-            placeholder: '搜索技能名或分类', onChange: (e) => setQuery(e.target.value),
-            'aria-label': '搜索技能',
-          }),
-          h('span', { className: 'smc-muted' }, shown.length + ' / ' + decisions.length + ' 个')),
-        ...shown.map(skillNode))
-
       const thinList = (((suggest || {}).skippedProjects) || [])
 
       return h('div', { className: 'smc-iso-page' },
@@ -1514,6 +1362,12 @@ window.__ModuleLoader__.load({
             }, busy === 'apply' ? '写入中…' : (pending > 0 ? '确定应用 ' + pending + ' 项' : '没有待写入的改动')))
         ),
 
+        exemptIds.size
+          ? h('p', { className: 'smc-iso-exempt' },
+            '不参与隔离：',
+            categories.filter((c) => exemptIds.has(c.id)).map((c) => c.name).join('、'),
+            '。这三类是跨项目通用的方法论，固定全局；要关掉其中某个技能，到「技能清单」把它的调用档位设为「关闭」。')
+          : null,
         h('div', { className: 'smc-iso-summary' },
           h('span', null, '项目 ' + units.length),
           h('span', null, '技能 ' + stats.skills),
@@ -1526,23 +1380,20 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'is-muted' }, '宿主技能不参与 ' + suggest.skippedUncontrolled)
             : null),
 
-        h('div', { className: 'smc-tabs', role: 'tablist', 'aria-label': '配置隔离视图' },
-          ...[['matrix', '项目 × 分类'], ['skills', '单个技能']].map(([key, label]) =>
-            h('button', {
-              key, type: 'button', role: 'tab', 'aria-selected': tab === key ? 'true' : 'false',
-              className: 'smc-tab' + (tab === key ? ' smc-tab--active' : ''),
-              onClick: () => setTab(key),
-            }, label))),
-
-        !suggest
-          ? h('p', { className: 'smc-muted' }, '正在分析工作区…')
-          : h('div', null,
-            h('p', { className: 'smc-iso-legend' },
-              tab === 'matrix'
-                ? '勾 = 这个项目要这一类技能；格子里的数字是这一类关键词在本项目会话里的覆盖率，越高越可能是它主要在做的事。点列头可整列勾上或清掉。'
-                : '默认「跟随分类」＝由上面那张表决定；「全局」＝每个项目都能看到；「自定义」＝逐一勾项目。改过的带手动标记，之后的扫描不会覆盖。'),
-            tab === 'matrix' ? matrixNode : skillsNode),
-
+        h('p', { className: 'smc-iso-legend' },
+          '勾 = 这个项目要这一类技能；格子里的百分比是这一类「稀有」关键词在本项目会话任务里被命中的比例，越高越说明它主要在做这一类，`·` 表示一个都没命中。点列头可整列勾上或清掉。带虚线框的格子是**兜底**：那一类没有更强的项目，系统挑了一个顶上，免得整类技能谁也看不到。'),
+        !suggest ? h('p', { className: 'smc-muted' }, '正在分析工作区…') : matrixNode,
+        // 只读：每类里装了哪些技能，用来核对分类判得准不准（分类不可手改）
+        h('details', { className: 'smc-iso-more' },
+          h('summary', null, '每类里有哪些技能（只读，用来核对分类）'),
+          h('div', { className: 'smc-iso-catlist' },
+            ...columns.map((c) => {
+              const names = byCategory.get(c.id) || []
+              if (names.length === 0) return null
+              return h('div', { key: c.id, className: 'smc-iso-catrow' },
+                h('span', { className: 'smc-iso-catname' }, c.name),
+                h('span', { className: 'smc-iso-catskills' }, names.join('、')))
+            }))),
         thinList.length
           ? h('details', { className: 'smc-iso-more' },
             h('summary', null, '判断依据薄的项目 ' + thinList.length + ' 个（语料不足 ' + (minCorpus / 1000) + 'k 字）'),
@@ -2193,15 +2044,20 @@ window.__ModuleLoader__.load({
 .smc-iso-summary .is-pending{color:var(--dsw-alias-brand-primary);font-weight:650}
 .smc-iso-summary .is-draft{color:var(--dsw-alias-brand-primary)}
 .smc-iso-summary .is-muted{opacity:.75}
+.smc-iso-exempt{margin:0;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .smc-iso-legend{margin:0 0 8px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary);max-width:82ch}
 .smc-iso-more{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
+.smc-iso-catlist{display:flex;flex-direction:column;gap:4px;margin:6px 0 4px;max-height:260px;overflow:auto}
+.smc-iso-catrow{display:flex;gap:10px;font-size:11.5px;line-height:1.6}
+.smc-iso-catname{flex:0 0 12em;color:var(--dsw-alias-label-secondary)}
+.smc-iso-catskills{flex:1;min-width:0;color:var(--dsw-alias-label-primary);word-break:break-word}
 .smc-iso-more summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .smc-iso-more p{margin:4px 0 6px;max-width:88ch}
 /* 矩阵 */
 .smc-mx-wrap{overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;max-height:calc(100vh - 340px)}
 .smc-mx{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 .smc-mx th,.smc-mx td{border-bottom:1px solid var(--dsw-alias-border-l1);padding:0;text-align:center;white-space:nowrap}
-.smc-mx thead th{position:sticky;top:0;z-index:2;background:var(--dsw-alias-bg-layer-2);height:34px}
+.smc-mx thead th{position:sticky;top:0;z-index:2;background:var(--dsw-alias-bg-layer-2);height:40px;vertical-align:middle}
 .smc-mx tbody tr:last-child th,.smc-mx tbody tr:last-child td{border-bottom:0}
 .smc-mx .smc-mx-proj{position:sticky;left:0;z-index:1;background:var(--dsw-alias-bg-layer-1);text-align:left;min-width:11em;max-width:15em;border-right:1px solid var(--dsw-alias-border-l1);padding:5px 10px}
 .smc-mx thead .smc-mx-proj{z-index:3}
@@ -2211,9 +2067,12 @@ window.__ModuleLoader__.load({
 .smc-mx-thin{display:inline-block;margin-left:4px;font-size:9.5px;font-weight:400;color:var(--dsw-alias-state-warn-primary);border:1px solid currentColor;border-radius:4px;padding:0 3px;vertical-align:1px}
 .smc-mx-col{padding:0 2px}
 .smc-mx-col.is-on{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-2))}
-.smc-mx-colbtn{border:0;background:transparent;color:inherit;font:inherit;font-size:11px;font-weight:600;width:100%;height:34px;padding:0 4px;cursor:pointer;white-space:nowrap}
+.smc-mx-colbtn{border:0;background:transparent;color:inherit;font:inherit;font-size:11px;font-weight:600;width:100%;height:auto;min-height:38px;padding:3px 4px;cursor:pointer;white-space:nowrap;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.25}
+.smc-mx-collabel{display:block}
+.smc-mx-colcount{display:block;font-size:9.5px;font-weight:400;color:var(--dsw-alias-label-secondary)}
 .smc-mx-colbtn:hover{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)}
 .smc-mx-cell.is-on{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)}
+.smc-mx-cell.is-fallback .smc-mx-box{box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, transparent)}
 .smc-mx-box{display:inline-flex;align-items:center;justify-content:center;gap:3px;width:100%;height:100%;padding:6px 4px;cursor:pointer}
 .smc-mx-box input{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
 .smc-mx-pct{font-size:10px;color:var(--dsw-alias-label-secondary);min-width:1.5em;text-align:left;font-variant-numeric:tabular-nums}
@@ -2301,6 +2160,7 @@ window.__ModuleLoader__.load({
       if (thrown && shown.current !== thrown) {
         shown.current = thrown
         try { console.error('[skill-center] 面板渲染出错', thrown) } catch {}
+        reportClientError('render', thrown)
       }
       const text = failure || (thrown && (thrown.message || String(thrown)))
 
@@ -2445,6 +2305,25 @@ window.__ModuleLoader__.load({
       )
       // 主面板入口套一层边界：任何子视图抛错都留在面板内，不再整棵卸载导致弹回会话。
       const Page = () => h(PanelBoundary, { render: () => h(App, null) })
+      // 挂载期与副作用期的错误不会被错误边界接住，这里兜一层并上报。
+      // 注意 React 会自己捕获渲染/副作用里的异常，只通过 console.error 打印后卸载，
+      // 不会触发 window.onerror——所以 print 也要接，否则「进不去」永远没有痕迹。
+      try {
+        window.addEventListener('error', (e) => reportClientError('window.error', e.error || e.message))
+        window.addEventListener('unhandledrejection', (e) => reportClientError('unhandledrejection', e.reason))
+        const originalError = console.error
+        console.error = function patchedConsoleError(...args) {
+          try {
+            const text = args.map((a) => (a && a.stack) ? a.stack : String(a)).join(' ')
+            if (/skill-center|hooks?|Maximum update|Cannot read|is not a function|undefined/i.test(text)
+              && !/skill-center\] (面板渲染出错|上报)/.test(text)) {
+              reportClientError('console.error', text)
+            }
+          } catch {}
+          return originalError.apply(console, args)
+        }
+      } catch {}
+
       const disposers = []
       try {
         // The sidebar entry id is the layout's main-panel key. Using a different
