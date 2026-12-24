@@ -1245,21 +1245,32 @@ window.__ModuleLoader__.load({
       /* ── 矩阵：列头点一下整列勾上/清掉，行头管项目本身 ── */
       // 一个技能都没有的分类不占列：空列只会让表更宽，勾它也不会改变任何东西
       const exemptIds = new Set((suggest && suggest.exempt) || [])
-      // 只保留「受隔离管」且有技能的列：豁免类固定全局，占一列只会让人以为能勾
-      const columns = categories.filter((c) => (colCounts.get(c.id) || 0) > 0 && !exemptIds.has(c.id))
+      // 9 类全画：豁免类灰掉不可点，才能一眼看出它们为什么不能设；空分类仍不占列
+      const columns = categories.filter((c) => (colCounts.get(c.id) || 0) > 0)
       const headNode = h('thead', null, h('tr', null,
         h('th', { className: 'smc-mx-proj' }, h('span', { className: 'smc-mx-th' }, '项目')),
         h('th', { className: 'smc-mx-chars' }, h('span', { className: 'smc-mx-th' }, '语料')),
         ...columns.map((c, i) => {
+          const exempt = exemptIds.has(c.id)
           const on = units.some((u) => (claims?.[u.root] || new Set()).has(c.id))
+          const label = h('span', { className: 'smc-mx-collabel' }, colLabels[i] || c.name)
+          const count = h('span', { className: 'smc-mx-colcount' }, (colCounts.get(c.id) || 0) + ' 个')
+          if (exempt) {
+            return h('th', {
+              key: c.id, className: 'smc-mx-col is-exempt',
+              title: c.name + '：固定全局，所有项目都能看到，不能按项目单独设置。要关掉其中某个技能，用调用档位「关闭」。',
+            },
+              h('span', { className: 'smc-mx-colbtn' },
+                label,
+                // 「全局」并进数量那一行：豁免列与其它列保持同样两行高，表头才齐
+                h('span', { className: 'smc-mx-colcount' }, (colCounts.get(c.id) || 0) + ' 个·全局')))
+          }
           return h('th', { key: c.id, className: 'smc-mx-col' + (on ? ' is-on' : '') },
             h('button', {
               type: 'button', className: 'smc-mx-colbtn',
               title: c.name + '（' + (colCounts.get(c.id) || 0) + ' 个技能）：点一下把这一列全部勾上或清掉',
               onClick: () => flipColumn(c.id, !units.every((u) => (claims?.[u.root] || new Set()).has(c.id))),
-            },
-              h('span', { className: 'smc-mx-collabel' }, colLabels[i] || c.name),
-              h('span', { className: 'smc-mx-colcount' }, (colCounts.get(c.id) || 0) + ' 个')))
+            }, label, count))
         })))
 
       const rowNode = (u) => {
@@ -1284,8 +1295,9 @@ window.__ModuleLoader__.load({
                   else setRenaming('')
                 },
               })
-              : h('span', { className: 'smc-mx-name' }, u.name || shortRoot(u.root)),
-            thin ? h('span', { className: 'smc-mx-thin', title: '任务文本不足 ' + minCorpus + ' 字，分类判断只作参考' }, '判断薄') : null,
+              : h('span', { className: 'smc-mx-namerow' },
+                h('span', { className: 'smc-mx-name' }, u.name || shortRoot(u.root)),
+                thin ? h('span', { className: 'smc-mx-thin', title: '任务文本不足 ' + minCorpus + ' 字，分类判断只作参考' }, '薄') : null),
             h('span', { className: 'smc-mx-tools' },
               h('button', {
                 type: 'button', className: 'smc-mx-tool', title: '改这一行显示的名字（只改清单，不动磁盘）',
@@ -1303,6 +1315,13 @@ window.__ModuleLoader__.load({
               }, '移出'))),
           h('td', { className: 'smc-mx-chars' }, (prof.chars / 1000).toFixed(1) + 'k'),
           ...columns.map((c) => {
+            if (exemptIds.has(c.id)) {
+              return h('td', {
+                key: c.id, className: 'smc-mx-cell is-exempt',
+                title: '这一类固定全局：' + (u.name || u.root) + ' 也能看到这 ' + (colCounts.get(c.id) || 0) + ' 个技能（不可单独设置）',
+              },
+                h('span', { className: 'smc-mx-always', 'aria-label': '固定全局，本项可见' }, '✓'))
+            }
             const on = (claims?.[u.root] || new Set()).has(c.id)
             const pct = cov.get(c.id) || 0
             const fb = fallbackSet.has(c.id + '|' + u.root)
@@ -2055,30 +2074,37 @@ window.__ModuleLoader__.load({
 .smc-iso-more p{margin:4px 0 6px;max-width:88ch}
 /* 矩阵 */
 .smc-mx-wrap{overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;max-height:calc(100vh - 340px)}
-.smc-mx{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
+.smc-mx{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;table-layout:fixed}
 .smc-mx th,.smc-mx td{border-bottom:1px solid var(--dsw-alias-border-l1);padding:0;text-align:center;white-space:nowrap}
-.smc-mx thead th{position:sticky;top:0;z-index:2;background:var(--dsw-alias-bg-layer-2);height:40px;vertical-align:middle}
+.smc-mx thead th{position:sticky;top:0;z-index:2;background:var(--dsw-alias-bg-layer-2);height:36px;vertical-align:middle}
 .smc-mx tbody tr:last-child th,.smc-mx tbody tr:last-child td{border-bottom:0}
-.smc-mx .smc-mx-proj{position:sticky;left:0;z-index:1;background:var(--dsw-alias-bg-layer-1);text-align:left;min-width:11em;max-width:15em;border-right:1px solid var(--dsw-alias-border-l1);padding:5px 10px}
+.smc-mx .smc-mx-proj{position:sticky;left:0;z-index:1;background:var(--dsw-alias-bg-layer-1);text-align:left;width:9.5em;min-width:9.5em;border-right:1px solid var(--dsw-alias-border-l1);padding:0 8px;height:34px}
 .smc-mx thead .smc-mx-proj{z-index:3}
 .smc-mx-th{font-size:11px;font-weight:600;color:var(--dsw-alias-label-secondary)}
-.smc-mx-chars{width:3.6em;font-size:10px;color:var(--dsw-alias-label-secondary)}
-.smc-mx-name{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}
-.smc-mx-thin{display:inline-block;margin-left:4px;font-size:9.5px;font-weight:400;color:var(--dsw-alias-state-warn-primary);border:1px solid currentColor;border-radius:4px;padding:0 3px;vertical-align:1px}
-.smc-mx-col{padding:0 2px}
+.smc-mx-chars{width:3.2em;font-size:10px;color:var(--dsw-alias-label-secondary)}
+.smc-mx-namerow{display:flex;align-items:center;gap:5px;min-width:0}
+.smc-mx-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.smc-mx-thin{flex:0 0 auto;font-size:9px;font-weight:400;color:var(--dsw-alias-state-warn-primary);border:1px solid currentColor;border-radius:3px;padding:0 2px;line-height:1.4}
+.smc-mx-col{padding:0;width:64px}
 .smc-mx-col.is-on{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-2))}
-.smc-mx-colbtn{border:0;background:transparent;color:inherit;font:inherit;font-size:11px;font-weight:600;width:100%;height:auto;min-height:38px;padding:3px 4px;cursor:pointer;white-space:nowrap;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.25}
+.smc-mx-colbtn{border:0;background:transparent;color:inherit;font:inherit;font-size:10.5px;font-weight:600;width:100%;height:36px;padding:0 2px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.25}
 .smc-mx-collabel{display:block}
 .smc-mx-colcount{display:block;font-size:9.5px;font-weight:400;color:var(--dsw-alias-label-secondary)}
 .smc-mx-colbtn:hover{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)}
-.smc-mx-cell.is-on{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)}
+.smc-mx-cell.is-on{background:color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, transparent)}
+.smc-mx-col.is-exempt,.smc-mx-cell.is-exempt{background:var(--dsw-alias-bg-layer-2)}
+.smc-mx-col.is-exempt .smc-mx-collabel,.smc-mx-col.is-exempt .smc-mx-colcount{opacity:.6}
+.smc-mx-col.is-exempt .smc-mx-colbtn{cursor:default}
+.smc-mx-always{font-size:12px;font-weight:700;color:var(--dsw-alias-brand-primary);opacity:.5}
+.smc-mx-off{color:var(--dsw-alias-label-secondary);font-size:11px}
 .smc-mx-cell.is-fallback .smc-mx-box{box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, transparent)}
-.smc-mx-box{display:inline-flex;align-items:center;justify-content:center;gap:3px;width:100%;height:100%;padding:6px 4px;cursor:pointer}
+.smc-mx-box{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:center;justify-items:center;gap:3px;width:100%;height:34px;padding:0 6px;cursor:pointer}
 .smc-mx-box input{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
-.smc-mx-pct{font-size:10px;color:var(--dsw-alias-label-secondary);min-width:1.5em;text-align:left;font-variant-numeric:tabular-nums}
+.smc-mx-pct{font-size:10px;color:var(--dsw-alias-label-secondary);text-align:right;font-variant-numeric:tabular-nums;min-width:0}
 .smc-mx-pct.is-on{color:var(--dsw-alias-brand-primary)}
 .smc-mx-pct.is-strong{font-weight:650}
-.smc-mx-tools{display:flex;gap:2px;margin-top:2px}
+.smc-mx-tools{display:flex;gap:2px;margin-top:1px;opacity:0;transition:opacity .12s ease}
+.smc-mx-proj:hover .smc-mx-tools,.smc-mx-proj:focus-within .smc-mx-tools{opacity:1}
 .smc-mx-tool{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;padding:0 3px;border-radius:3px;cursor:pointer}
 .smc-mx-tool:hover{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
 .smc-mx-rename{width:8em;font:inherit;font-size:11px;padding:1px 4px;border:1px solid var(--dsw-alias-brand-primary);border-radius:4px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
