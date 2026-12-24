@@ -1,0 +1,42 @@
+name: publish
+
+# 走 npm 的 Trusted Publishing：GitHub 用 OIDC 签一个短期凭据，npm 校验「仓库 + workflow 文件名」
+# 之后放行。全程没有长期令牌，也不需要人工填验证码。
+#
+# 首次使用前要在 npm 包设置里登记本 workflow：
+#   Package settings → Trusted Publishing → GitHub Actions
+#   Repository: glimmer-hey/skill-center
+#   Workflow filename: publish.yml
+on:
+  # 手动触发：版本号已经在 package.json 里，随时可以发
+  workflow_dispatch:
+  # 推 v* 标签即发布
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write # OIDC 凭据与来源证明都需要它
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      # npm 11.5.1 以上才认得出 GitHub 的 OIDC 环境变量
+      - name: 升级 npm
+        run: npm install -g npm@latest
+
+      - name: 全量测试
+        run: node --test tests/*.test.mjs
+
+      # 不传 NODE_AUTH_TOKEN：Trusted Publishing 靠 OIDC，令牌一传反而会绕过它
+      - name: 发布
+        run: npm publish --provenance --access public
