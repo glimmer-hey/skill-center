@@ -1,7 +1,6 @@
 ---
 name: thermos
 description: "并行启动两个 thermo-nuclear 审查子代理，再综合它们的结论。"
-disable-model-invocation: true
 ---
 
 # Thermos

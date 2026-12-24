@@ -1,7 +1,6 @@
 ---
 name: ketchup
 description: "告诉你自上一条消息以来发生了什么，并列出所有等你决定的事项（每项带建议、证据和风险）。离开一阵回来想快速了解进度时用。"
-disable-model-invocation: true
 ---
 
 # Ketchup

@@ -1,7 +1,6 @@
 ---
 name: create-verification-skill
 description: "为项目生成一个验证技能，让 agent 像用户一样操作应用并留下证据。项目没有脚本化方式证明界面、命令行或服务行为时用。"
-disable-model-invocation: true
 ---
 
 # Create a verification skill

@@ -2,7 +2,6 @@
 name: principle-boundary-discipline
 description: "处理校验、错误或框架适配时用。只在系统边界做校验，内部信任类型，业务逻辑写成纯函数。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Boundary Discipline

@@ -2,7 +2,6 @@
 name: principle-separate-before-serializing-shared-state
 description: "多个执行者可能写同一个文件、分支或键时用。先消除共享，确实需要时才加锁排队。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Separate Before Serializing Shared State

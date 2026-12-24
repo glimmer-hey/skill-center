@@ -2,7 +2,6 @@
 name: typescript-best-practices
 description: "一张 TypeScript 规则表：用可辨识联合表示变体、给基础类型加品牌、外部数据用 unknown、穷尽检查、用 satisfies 代替 as。写或审查 .ts/.tsx 时用。"
 paths: ["**/*.ts", "**/*.tsx"]
-disable-model-invocation: true
 ---
 
 # TypeScript best practices

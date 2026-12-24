@@ -1,7 +1,6 @@
 ---
 name: automate-me
 description: "把你的工作习惯写成一个个人的 -mode 技能，让 agent 一直按你的方式做事。"
-disable-model-invocation: true
 ---
 
 # Automate me

@@ -1,7 +1,6 @@
 ---
 name: tdd
 description: "修 bug 前先写一个会失败的测试，确认它因这个 bug 失败，再修复，再确认通过。有便宜本地测试入口时用；否则改用最接近的可执行检查。"
-disable-model-invocation: true
 ---
 
 # TDD Bug Fix

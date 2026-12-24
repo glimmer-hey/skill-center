@@ -19,7 +19,7 @@ function makeHarness(files, harnessHome, extras = {}) {
         complete: true,
         skills: records.map((r) => ({
           name: r.name, description: r.description, whenToUse: r.whenToUse || '', source: r.source,
-          provider: r.provider || 'skill-filesystem', path: r.path,
+          provider: r.provider || 'skill-center-local', path: r.path,
           invocation: readInvocationFlags(fs.readFileSync(r.path, 'utf8')),
         })),
       }
@@ -65,13 +65,15 @@ function makeSkill(harnessHome, name, text) {
   fs.mkdirSync(dir, { recursive: true })
   const p = path.join(dir, 'SKILL.md')
   fs.writeFileSync(p, text)
-  return { name, description: 'desc', source: 'user-agents', path: p }
+  // Use the real description from the file: auto-classification reads it.
+  const desc = (/^description:\s*"?(.+?)"?$/m.exec(text) || [])[1] || 'desc'
+  return { name, description: desc, source: 'user-agents', path: p }
 }
 
 test('snapshot -> toggle -> master switch on real temp files', async () => {
   const home = tmpdir()
-  const a = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: 测试一个东西\n---\nbody alpha\n')
-  const b = makeSkill(home, 'beta', '---\nname: beta\ndescription: 文档写作 helper\n---\nbody beta\n')
+  const a = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: 单元测试与回归\n---\nbody alpha\n')
+  const b = makeSkill(home, 'beta', '---\nname: beta\ndescription: 单元测试与回归\n---\nbody beta\n')
   const { routes, store, runtime } = makeHarness([a, b], home)
 
   const snap0 = await call(routes, 'snapshot')
@@ -80,19 +82,22 @@ test('snapshot -> toggle -> master switch on real temp files', async () => {
   assert.equal(snap0.body.skills.every((s) => s.modelInvocable), true)
   assert.ok(snap0.body.categories.length >= 8)
 
-  const off = await call(routes, 'set-invocation', { method: 'POST', body: { name: 'alpha', field: 'model', value: false } })
+  const off = await call(routes, 'set-tier', { method: 'POST', body: { name: 'alpha', tier: 'off' } })
   assert.equal(off.body.ok, true)
-  assert.equal(readInvocationFlags(fs.readFileSync(a.path, 'utf8')).modelInvocable, false)
+  // 档位是权威，文件不再被改写
+  assert.equal(readInvocationFlags(fs.readFileSync(a.path, 'utf8')).modelInvocable, true)
 
   const snap1 = await call(routes, 'snapshot')
   const alpha = snap1.body.skills.find((s) => s.name === 'alpha')
   assert.equal(alpha.modelInvocable, false)
+  assert.equal(alpha.tier, 'off')
   assert.equal(snap1.body.categories.some((c) => c.mixed), true)
 
   const master = await call(routes, 'category-master', { method: 'POST', body: { categoryId: alpha.categoryId, value: true } })
   assert.equal(master.body.ok, true)
   assert.ok(master.body.changed.includes('alpha'))
-  assert.equal(readInvocationFlags(fs.readFileSync(a.path, 'utf8')).modelInvocable, true)
+  const snap2 = await call(routes, 'snapshot')
+  assert.equal(snap2.body.skills.find((s) => s.name === 'alpha').modelInvocable, true)
 
   const notFound = await call(routes, 'detail', { url: '?name=nope' })
   assert.equal(notFound.status, 404)
@@ -101,13 +106,16 @@ test('snapshot -> toggle -> master switch on real temp files', async () => {
   assert.match(detail.body.content, /body alpha/)
 })
 
-test('read-only source refuses switch; guard rejects non-loopback', async () => {
+test('host-provided source is skipped by the master switch; guard rejects non-loopback', async () => {
   const home = tmpdir()
   const a = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: d\n---\n')
-  const { routes } = makeHarness([{ ...a, source: 'bundled' }], home)
-  const r = await call(routes, 'set-invocation', { method: 'POST', body: { name: 'alpha', field: 'model', value: false } })
-  assert.equal(r.body.ok, false)
-  assert.equal(r.body.code, 'READ_ONLY')
+  const { routes } = makeHarness([{ ...a, source: 'bundled', provider: 'DSH-office' }], home)
+  const snap = await call(routes, 'snapshot')
+  assert.equal(snap.body.skills[0].tier, null, '外部来源没有档位')
+  const r = await call(routes, 'category-master', { method: 'POST', body: { categoryId: snap.body.skills[0].categoryId, value: false } })
+  assert.equal(r.body.ok, true)
+  assert.deepEqual(r.body.changed, [])
+  assert.equal(r.body.skipped.length, 1, '外部来源必须被跳过并说明原因')
   const denied = await call(routes, 'snapshot', { remote: '10.0.0.8' })
   assert.equal(denied.status, 403)
 })
@@ -122,49 +130,45 @@ test('principle skill is an ordinary writable user skill with normal switches', 
   const p = snap.body.skills.find((s) => s.name === 'principle-attack-the-premise')
   assert.equal(p.invocationLocked, undefined)
   assert.equal(p.lockReason, undefined)
+  // 默认档位「开启」覆盖文件里的 user-invocable: false，这正是选定的行为。
+  assert.equal(p.tier, 'on')
   assert.equal(p.modelInvocable, true)
-  assert.equal(p.userInvocable, false)
-  assert.equal(p.invocationMode, 'model-only')
+  assert.equal(p.userInvocable, true)
   assert.equal(p.writable, true)
+  assert.equal(readInvocationFlags(fs.readFileSync(principle.path, 'utf8')).userInvocable, false,
+    '文件本身不被改写')
 
-  const switched = await call(routes, 'set-invocation', { method: 'POST', body: { name: 'principle-attack-the-premise', field: 'model', value: false } })
+  const switched = await call(routes, 'set-tier', { method: 'POST', body: { name: 'principle-attack-the-premise', tier: 'off' } })
   assert.equal(switched.body.ok, true)
-  assert.equal(readInvocationFlags(fs.readFileSync(principle.path, 'utf8')).modelInvocable, false)
+  const s2 = await call(routes, 'snapshot')
+  assert.equal(s2.body.skills.find((x) => x.name === 'principle-attack-the-premise').modelInvocable, false)
 
   const master = await call(routes, 'category-master', { method: 'POST', body: { categoryId: p.categoryId, value: true } })
   assert.equal(master.body.ok, true)
   assert.ok(master.body.changed.includes('principle-attack-the-premise'))
-  assert.equal(master.body.skipped.some((x) => x.name === 'principle-attack-the-premise'), false)
-  assert.equal(readInvocationFlags(fs.readFileSync(principle.path, 'utf8')).modelInvocable, true)
-  assert.equal(readInvocationFlags(fs.readFileSync(editable.path, 'utf8')).modelInvocable, true)
-
-  const userOn = await call(routes, 'set-invocation', { method: 'POST', body: { name: 'principle-attack-the-premise', field: 'user', value: true } })
-  assert.equal(userOn.body.ok, true)
-  const flags = readInvocationFlags(fs.readFileSync(principle.path, 'utf8'))
-  assert.equal(flags.modelInvocable, true)
-  assert.equal(flags.userInvocable, true)
+  const s3 = await call(routes, 'snapshot')
+  assert.equal(s3.body.skills.find((x) => x.name === 'principle-attack-the-premise').modelInvocable, true)
+  assert.equal(s3.body.skills.find((x) => x.name === 'alpha').modelInvocable, true)
 })
 
-test('new skill appears with isNew after baseline; set-category is manual', async () => {
+test('new skill appears with isNew after baseline and is auto-classified', async () => {
   const home = tmpdir()
   const a = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: d\n---\n')
   const h = makeHarness([a], home)
   const s0 = await call(h.routes, 'snapshot')
   assert.equal(s0.body.newCount, 0)
-  const c = makeSkill(home, 'gamma', '---\nname: gamma\ndescription: design helper\n---\n')
+  const c = makeSkill(home, 'gamma', '---\nname: gamma\ndescription: 设计系统与配色方案\n---\n')
   h.registry.snapshot = (async () => ({ complete: true, skills: [a, c].map((r) => ({
     name: r.name, description: r.description, whenToUse: '', source: r.source, provider: 'skill-filesystem', path: r.path,
     invocation: readInvocationFlags(fs.readFileSync(r.path, 'utf8')),
   })) }))
   const s1 = await call(h.routes, 'snapshot')
   assert.equal(s1.body.newCount, 1)
-  assert.equal(s1.body.skills.find((s) => s.name === 'gamma').isNew, true)
-  const set = await call(h.routes, 'set-category', { method: 'POST', body: { name: 'gamma', categoryId: 'writing' } })
-  assert.equal(set.body.ok, true)
-  const s2 = await call(h.routes, 'snapshot')
-  const g = s2.body.skills.find((s) => s.name === 'gamma')
-  assert.equal(g.categoryId, 'writing')
-  assert.equal(g.categoryMode, 'manual')
+  const g = s1.body.skills.find((s) => s.name === 'gamma')
+  assert.equal(g.isNew, true)
+  // 分类只走自动：无手动接口，命中已有分类
+  assert.equal(g.categoryMode, 'auto')
+  assert.equal(g.categoryId, 'writing-design')
 })
 
 test('snapshot exposes source-specific update channels and open-pstack pack summary', async () => {
@@ -187,23 +191,17 @@ test('snapshot exposes source-specific update channels and open-pstack pack summ
   assert.equal(by.tdd.updateSource.updateLabel, 'open-pstack@0.9.188')
 })
 
-test('classification overrides steer auto assignments but never override manual categories', async () => {
+test('classification overrides steer automatic assignments', async () => {
   const home = tmpdir()
   const a = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: hello\n---\n')
   const h = makeHarness([a], home)
   const s0 = await call(h.routes, 'snapshot')
   assert.equal(s0.body.skills[0].categoryMode, 'auto')
   const overrideFile = path.join(home, 'skill-management-center', 'classification-overrides.json')
-  fs.writeFileSync(overrideFile, JSON.stringify({ alpha: 'testing' }))
+  fs.writeFileSync(overrideFile, JSON.stringify({ alpha: 'review-test' }))
   const s1 = await call(h.routes, 'snapshot')
-  assert.equal(s1.body.skills[0].categoryId, 'testing')
+  assert.equal(s1.body.skills[0].categoryId, 'review-test')
   assert.equal(s1.body.skills[0].categoryMode, 'auto')
-  const manual = await call(h.routes, 'set-category', { method: 'POST', body: { name: 'alpha', categoryId: 'writing' } })
-  assert.equal(manual.body.ok, true)
-  fs.writeFileSync(overrideFile, JSON.stringify({ alpha: 'design' }))
-  const s2 = await call(h.routes, 'snapshot')
-  assert.equal(s2.body.skills[0].categoryId, 'writing')
-  assert.equal(s2.body.skills[0].categoryMode, 'manual')
 })
 
 test('source-index master toggles only the matching two-level group', async () => {
@@ -219,11 +217,15 @@ test('source-index master toggles only the matching two-level group', async () =
   assert.equal(r.body.ok, true)
   assert.ok(r.body.changed.includes('autoglm-browser-agent'))
   assert.equal(r.body.changed.includes('alpha'), false)
-  assert.equal(readInvocationFlags(fs.readFileSync(browser.path, 'utf8')).modelInvocable, false)
-  assert.equal(readInvocationFlags(fs.readFileSync(plain.path, 'utf8')).modelInvocable, true)
+  const after = await call(routes, 'snapshot')
+  const by = Object.fromEntries(after.body.skills.map((x) => [x.name, x]))
+  assert.equal(by['autoglm-browser-agent'].modelInvocable, false)
+  assert.equal(by.alpha.modelInvocable, true)
+  assert.equal(readInvocationFlags(fs.readFileSync(browser.path, 'utf8')).modelInvocable, true,
+    '文件不被改写，档位才是权威')
 })
 
-test('skill-pack source index exposes function grandchildren and their master switch is writable', async () => {
+test('skill-pack source index is two levels: pack → group, with a working master switch', async () => {
   const home = tmpdir()
   const p1 = makeSkill(home, 'principle-attack-the-premise', '---\nname: principle-attack-the-premise\ndescription: 验证前提\n---\n')
   const p2 = makeSkill(home, 'principle-foundational-thinking', '---\nname: principle-foundational-thinking\ndescription: 基础建模\n---\n')
@@ -233,19 +235,21 @@ test('skill-pack source index exposes function grandchildren and their master sw
   const { routes } = makeHarness([p1, p2, wf], home, { packs })
   const snap = await call(routes, 'snapshot')
   const packNode = snap.body.sourceIndex.find((n) => n.id === 'skill-pack')
-  const principles = packNode.children.find((c) => c.id === 'skill-pack--principles')
-  assert.deepEqual(principles.children.map((c) => c.functionCategoryId).sort(), ['principle-design', 'principle-verify'])
+  // 取消「基础原则 / 工作流」中间层后，技能包与其它来源同为 总分类 → 主项。
+  assert.deepEqual(packNode.children.map((c) => c.id).sort(), ['skill-pack--flow-build', 'skill-pack--principle-design', 'skill-pack--principle-verify'])
+  for (const child of packNode.children) assert.equal(child.children.length, 0, '主项下不应再有三级')
   const r = await call(routes, 'category-master', {
     method: 'POST',
-    body: { indexMode: 'source', level1Id: 'skill-pack', leafKey: 'skill-pack--principles', functionCategoryId: 'principle-verify', value: false },
+    body: { indexMode: 'source', level1Id: 'skill-pack', leafKey: 'skill-pack--principle-verify', value: false },
   })
   assert.equal(r.body.ok, true)
   assert.deepEqual(r.body.changed, ['principle-attack-the-premise'])
-  assert.equal(readInvocationFlags(fs.readFileSync(p1.path, 'utf8')).modelInvocable, false)
-  assert.equal(readInvocationFlags(fs.readFileSync(p2.path, 'utf8')).modelInvocable, true)
-  assert.equal(readInvocationFlags(fs.readFileSync(wf.path, 'utf8')).modelInvocable, true)
+  const after = await call(routes, 'snapshot')
+  const by = Object.fromEntries(after.body.skills.map((x) => [x.name, x]))
+  assert.equal(by['principle-attack-the-premise'].modelInvocable, false)
+  assert.equal(by['principle-foundational-thinking'].modelInvocable, true)
+  assert.equal(by.tdd.modelInvocable, true)
 })
-
 
 test('snapshot group switches reflect readonly mixed rows and keep real counts after master toggle', async () => {
   const home = tmpdir()
@@ -261,13 +265,14 @@ test('snapshot group switches reflect readonly mixed rows and keep real counts a
   const s0 = await call(routes, 'snapshot')
   assert.equal(s0.status, 200)
   const third = s0.body.sourceIndex.find((n) => n.id === 'third-party-plugin')
-  assert.deepEqual({ state: third.state, count: third.count, on: third.onCount, off: third.offCount, writable: third.writableCount, mixed: third.mixed }, { state: 'read-only', count: 2, on: 1, off: 1, writable: 0, mixed: false })
+  assert.deepEqual({ state: third.state, count: third.count, on: third.onCount, off: third.offCount, writable: third.writableCount, mixed: third.mixed }, { state: 'read-only', count: 2, on: 1, off: 1, writable: 0, mixed: true })
   const external = s0.body.sourceIndex.find((n) => n.id === 'external')
-  assert.deepEqual({ state: external.state, count: external.count, on: external.onCount, off: external.offCount, writable: external.writableCount, mixed: external.mixed }, { state: 'mixed', count: 2, on: 1, off: 1, writable: 2, mixed: true })
+  // 两个都是本插件服务的技能，默认档位「开启」压过文件里的开关，所以都算开。
+  assert.deepEqual({ state: external.state, count: external.count, on: external.onCount, off: external.offCount, writable: external.writableCount, mixed: external.mixed }, { state: 'all-on', count: 2, on: 2, off: 0, writable: 2, mixed: false })
   const extLeaf = external.children[0].id
   // Master toggles the source category owner: both browser skills live there; toggle the already-on set as true is a no-op, then turn all off to prove only intended scope changes.
   const noop = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'external', leafKey: extLeaf, value: true } })
-  assert.deepEqual(noop.body.changed, ['browser-two'])
+  assert.deepEqual(noop.body.changed, [], '已经在开启档，总开关应是空操作')
   const change = await call(routes, 'category-master', { method: 'POST', body: { indexMode: 'source', level1Id: 'external', leafKey: extLeaf, value: false } })
   assert.equal(change.status, 200)
   assert.equal(change.body.ok, true)
@@ -279,14 +284,11 @@ test('snapshot group switches reflect readonly mixed rows and keep real counts a
   assert.equal(changeBack.status, 200)
   assert.equal(changeBack.body.ok, true)
   assert.deepEqual(changeBack.body.changed.sort(), ['browser-one', 'browser-two'])
-  assert.equal(readInvocationFlags(fs.readFileSync(bundledA.path, 'utf8')).modelInvocable, true)
   const s1 = await call(routes, 'snapshot')
   const external1 = s1.body.sourceIndex.find((n) => n.id === 'external')
   assert.equal(external1.state, 'all-on')
   assert.equal(external1.onCount, 2)
   assert.equal(external1.mixed, false)
-  // role=switch semantics in native AX are tested via this exact data contract.
-  assert.equal(readInvocationFlags(fs.readFileSync(bundledA.path, 'utf8')).modelInvocable, true)
 })
 
 

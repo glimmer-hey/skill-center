@@ -1,7 +1,6 @@
 ---
 name: reflect
 description: "从本次会话里提取长期有用的经验，写进已有的技能。任务做完、过程中纠正过 agent 时用。"
-disable-model-invocation: true
 ---
 
 # Reflect

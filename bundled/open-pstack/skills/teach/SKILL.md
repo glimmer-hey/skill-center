@@ -1,7 +1,6 @@
 ---
 name: teach
 description: "结合 how 和 why，把一块工作讲到你真正理解。刚接手一个模块、或要审查看不懂的改动时用。"
-disable-model-invocation: true
 ---
 
 # Teach

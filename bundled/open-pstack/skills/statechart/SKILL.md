@@ -1,7 +1,6 @@
 ---
 name: statechart
 description: "用 TLC 检查 TLA+ 状态模型并画成 Mermaid 状态图；也可把 Lean 4 证明画成图。流程、协议、状态转换需要确认正确性时用。"
-disable-model-invocation: true
 ---
 
 # Statechart

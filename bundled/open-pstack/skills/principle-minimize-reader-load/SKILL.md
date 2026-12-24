@@ -2,7 +2,6 @@
 name: principle-minimize-reader-load
 description: "代码难以追踪时用。数一数从问题到答案隔了几层，合并只有一个调用方的包装函数。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Minimize Reader Load

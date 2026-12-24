@@ -1,7 +1,6 @@
 ---
 name: what-did-i-get-done
 description: "汇总你在指定时间段内署名的提交，输出一份简明进展说明。"
-disable-model-invocation: true
 ---
 
 # What did I get done

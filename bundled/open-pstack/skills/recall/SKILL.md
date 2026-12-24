@@ -1,7 +1,6 @@
 ---
 name: recall
 description: "从聊天记录、git 和 PR 里还原你最近的工作状态：最多 5 条概况、每条工作线的状态、反复出现的问题、下一步。隔了几天要继续做事时用。"
-disable-model-invocation: true
 ---
 
 # Recall

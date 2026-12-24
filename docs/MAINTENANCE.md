@@ -50,7 +50,7 @@ node -p "require('<副本路径>/package.json').version"
 
 ### 常驻任务：跟进上游 open-pstack
 
-插件内置技能包按「随插件版本发布」处理，所以每次发版前先做一次上游核对：
+插件内置技能包按「随插件版本更新」处理，所以每次发版前先做一次上游核对：
 
 ```bash
 npm view open-pstack version          # 上游最新

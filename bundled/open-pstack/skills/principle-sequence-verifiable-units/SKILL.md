@@ -2,7 +2,6 @@
 name: principle-sequence-verifiable-units
 description: "多步工作和提交顺序时用。拆成每步都能验证的小单元，验证一个再做下一个。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Sequence work into verifiable units

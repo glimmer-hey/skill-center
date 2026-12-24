@@ -1,7 +1,6 @@
 ---
 name: benchmark-checklist
 description: "在报告或依据性能数字做决定前，用七个问题核对它：瓶颈在哪、两边是否都调优、是否超过硬件上限、有无出错、能否重复、对整条路径是否有意义、测的工作是否真执行了。"
-disable-model-invocation: true
 ---
 
 # Benchmark checklist

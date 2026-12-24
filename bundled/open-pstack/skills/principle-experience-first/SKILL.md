@@ -2,7 +2,6 @@
 name: principle-experience-first
 description: "产品、体验或功能范围的取舍时用。用户体验优先于实现方便，少而精。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Experience First

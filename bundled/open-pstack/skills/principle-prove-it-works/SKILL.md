@@ -2,7 +2,6 @@
 name: principle-prove-it-works
 description: "宣布完成之前用。检查真实产物：运行功能、读实际的值、看 diff；「能编译」不算。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Prove It Works

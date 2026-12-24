@@ -1,7 +1,6 @@
 ---
 name: no-prose
 description: "审查写给 agent 的文档，把能强制执行的规则改成代码、类型、lint 或测试，再删掉没有作用的文字。规则越写越长时用。"
-disable-model-invocation: true
 ---
 
 # No prose

@@ -1,7 +1,6 @@
 ---
 name: maintain-verification-skill
 description: "检查验证技能和功能清单是否还符合当前应用；应用改了一段时间而验证没跟上时用。"
-disable-model-invocation: true
 ---
 
 # Maintain a verification skill

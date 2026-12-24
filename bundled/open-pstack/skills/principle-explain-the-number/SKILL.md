@@ -2,7 +2,6 @@
 name: principle-explain-the-number
 description: "测量之前，以及相信或报告一个数字之前用。找出限制它的因素，排除测错了对象的可能。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Explain the Number

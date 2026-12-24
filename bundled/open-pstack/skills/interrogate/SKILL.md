@@ -1,7 +1,6 @@
 ---
 name: interrogate
 description: "让几个对手尽力攻破你的改动或设计，只有能用实际运行证明的问题才保留。只报告不修复。"
-disable-model-invocation: true
 ---
 
 # Interrogate

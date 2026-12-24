@@ -1,7 +1,6 @@
 ---
 name: fix-merge-conflicts
 description: "非交互式解决合并冲突，验证构建与测试，完成冲突收口。"
-disable-model-invocation: true
 ---
 
 # Fix merge conflicts

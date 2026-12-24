@@ -9,12 +9,12 @@ import { createStateStore, reconcileSkills, STATE_VERSION } from '../lib/state.j
 import { moveSkillToTrash, SkillTrashError } from '../lib/trash.js'
 import { createRoutes, ROUTE_PREFIX } from '../lib/routes.js'
 import { readInvocationFlags } from '../lib/frontmatter.js'
-import { provenanceOf, sceneCategoryFor, sourceGroupFor, buildSourceIndex, switchSummary, SOURCE_LEVEL1 } from '../lib/categories.js'
+import { provenanceOf, sceneCategoryFor, sourceGroupFor, buildSourceIndex, switchSummary, SOURCE_LEVEL1, DEFAULT_CATEGORIES } from '../lib/categories.js'
 import vm from 'node:vm'
 
 function tmpdir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'smc-feature-')) }
 
-test('v1 state migrates to detailed v4 functional categories while keeping custom manual categories', () => {
+test('legacy state migrates to the built-in 10 classes with automatic assignments only', () => {
   const dir = tmpdir()
   const legacy = {
     version: 1,
@@ -31,24 +31,20 @@ test('v1 state migrates to detailed v4 functional categories while keeping custo
     known: ['a', 'b', 'c'], newly: {}, bootstrapped: true,
   }
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(legacy))
-  const store = createStateStore(dir)
-  const state = store.load()
+  const state = createStateStore(dir).load()
   assert.equal(state.version, STATE_VERSION)
-  assert.equal(state.categories.length, 21)
-  assert.ok(state.categories.some((c) => c.id === 'requirements'))
-  assert.ok(state.categories.some((c) => c.id === 'principle-design'))
-  assert.equal(state.categories.some((c) => c.id === 'official-skills'), false)
-  assert.ok(state.categories.some((c) => c.id === 'cat-custom'))
-  assert.equal(state.assignments.b.categoryId, 'cat-custom')
-  assert.equal(state.assignments.b.mode, 'manual')
-  assert.equal(state.assignments.a, undefined)
-  assert.equal(state.assignments.c, undefined)
+  // 分类只走自动：用户自建分类被丢弃，只剩内置 10 类
+  assert.equal(state.categories.length, DEFAULT_CATEGORIES.length)
+  assert.equal(state.categories.some((c) => c.id === 'cat-custom'), false)
+  assert.ok(state.categories.some((c) => c.id === 'code'))
+  // 迁移后不留任何归属，下一次 reconcile 全部按自动重算
+  assert.deepEqual(state.assignments, {})
   reconcileSkills(state, [
     { name: 'a', description: '写一个测试用例并验证行为' },
     { name: 'b', description: '自定义词' },
   ])
   assert.equal(state.assignments.a.mode, 'auto')
-  assert.ok(state.assignments.a.categoryId)
+  assert.equal(state.assignments.b.mode, 'auto')
   const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'))
   assert.equal(onDisk.version, STATE_VERSION)
   fs.rmSync(dir, { recursive: true, force: true })
@@ -132,7 +128,7 @@ test('detail returns raw SKILL.md and delete-skill moves entry to Trash and clea
 })
 
 
-test('v2 state migrates to v4: auto assignments are recomputed, manual ones kept', () => {
+test('v2 state migrates to the automatic taxonomy: nothing manual survives', () => {
   const dir = tmpdir()
   const v2 = {
     version: 2,
@@ -150,11 +146,10 @@ test('v2 state migrates to v4: auto assignments are recomputed, manual ones kept
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(v2))
   const state = createStateStore(dir).load()
   assert.equal(state.version, STATE_VERSION)
-  assert.ok(state.categories.some((c) => c.id === 'testing'))
-  assert.ok(state.categories.some((c) => c.id === 'principle-verify'))
-  assert.equal(state.categories.some((c) => c.id === 'official-skills'), false)
+  assert.ok(state.categories.some((c) => c.id === 'review-test'))
+  assert.equal(state.categories.some((c) => c.id === 'cat-mine'), false, '自建分类不再保留')
   assert.equal(state.assignments.autoSkill, undefined)
-  assert.deepEqual(state.assignments.manualSkill, { categoryId: 'cat-mine', mode: 'manual' })
+  assert.equal(state.assignments.manualSkill, undefined, '手动归属不再保留')
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -164,9 +159,9 @@ test('provenance, functional categories and two-level source index stay independ
   assert.equal(provenanceOf({ source: 'bundled', provider: 'mystery', path: '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/foo/SKILL.md' }), 'official')
   assert.equal(provenanceOf({ source: 'bundled', provider: 'guizang-design', path: '/Users/x/.dsh/profiles/desktop/node_modules/dsh-guizang-design/skills/a/SKILL.md' }), 'third-party-plugin')
   assert.equal(provenanceOf({ source: 'user-agents', provider: 'universal-plugin-hub-skills', path: '/Users/x/.agents/skills/a/SKILL.md' }), 'local')
-  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF' }), 'office-docs')
-  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF', source: 'bundled', provider: 'dsh-office' }), 'office-docs')
-  assert.equal(sceneCategoryFor({ name: 'guizang-ppt-skill', description: 'PPT 幻灯片', source: 'bundled', provider: 'guizang-design' }), 'design')
+  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF' }), 'files-automation')
+  assert.equal(sceneCategoryFor({ name: 'office', description: 'Word Excel PDF', source: 'bundled', provider: 'dsh-office' }), 'files-automation')
+  assert.equal(sceneCategoryFor({ name: 'guizang-ppt-skill', description: 'PPT 幻灯片', source: 'bundled', provider: 'guizang-design' }), 'writing-design')
   assert.equal(sceneCategoryFor({ name: 'principle-attack-the-premise', description: '先验证前提' }), 'principle-verify')
 
   const official = sourceGroupFor({ name: 'office', source: 'bundled', provider: 'dsh-office' })
@@ -177,9 +172,10 @@ test('provenance, functional categories and two-level source index stay independ
   assert.equal(third.level2Name, '设计与视觉产出')
   const workflow = sourceGroupFor({ name: 'tdd', source: 'user-agents' }, { inSkillPack: true })
   assert.equal(workflow.level1Name, 'open-pstack 技能包')
-  assert.equal(workflow.level2Name, '工作流')
-  const principle = sourceGroupFor({ name: 'principle-attack-the-premise', source: 'user-agents' }, { inSkillPack: true })
-  assert.equal(principle.level2Name, '基础原则')
+  assert.equal(workflow.level2Name, '工作流 · 编码与规范')
+  assert.equal(workflow.leafKey, 'skill-pack--flow-build')
+  const principle = sourceGroupFor({ name: 'principle-attack-the-premise', source: 'user-agents', description: '先验证前提再修' }, { inSkillPack: true })
+  assert.equal(principle.level2Name, '原则 · 验证与排障')
   const other = sourceGroupFor({ name: 'autoglm-browser-agent', source: 'user-agents' })
   assert.equal(other.level1Name, '本地其他来源')
   assert.equal(other.level2Name, '浏览器自动化')
@@ -194,13 +190,12 @@ test('provenance, functional categories and two-level source index stay independ
     { sourceGroup: other, modelInvocable: false, categoryId: 'tools-automation' },
   ]
   const index = buildSourceIndex(cards)
+  // 五层来源；本用例卡片未覆盖「插件代写」，该层为空，由前端隐藏。
   assert.deepEqual(index.map((n) => n.name), ['官方宿主', '第三方插件', 'open-pstack 技能包', '本地其他来源'])
   const packNode = index.find((n) => n.name === 'open-pstack 技能包')
-  assert.deepEqual(packNode.children.map((c) => c.name), ['基础原则', '工作流'])
-  const principleNode = packNode.children.find((c) => c.name === '基础原则')
-  assert.deepEqual(principleNode.children.map((c) => c.name), ['原则 · 验证与排障'])
-  const workflowNode = packNode.children.find((c) => c.name === '工作流')
-  assert.deepEqual(workflowNode.children.map((c) => c.name), ['测试与验证'])
+  // 技能包与其它来源统一两级：总分类 → 主项，不再有中间层或三级展开。
+  assert.deepEqual(packNode.children.map((c) => c.name).sort(), ['工作流 · 编码与规范', '原则 · 验证与排障'].sort())
+  for (const child of packNode.children) assert.deepEqual(child.children ?? [], [], '主项下不应再有三级')
 })
 
 test('sidebar entry id and main panel key stay identical for the real client bundle', async () => {
@@ -244,6 +239,7 @@ test('sidebar entry id and main panel key stay identical for the real client bun
 test('source group summary uses every actual invocation state, not only writable or filtered members', () => {
   assert.equal(SOURCE_LEVEL1.length, 4)
   assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'external').name, '本地其他来源')
+  assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'external').name, '本地其他来源')
   assert.equal(SOURCE_LEVEL1.some((x) => x.id === 'other'), false)
   assert.equal(SOURCE_LEVEL1.find((x) => x.id === 'external').name, '本地其他来源')
   const official = [
@@ -259,7 +255,8 @@ test('source group summary uses every actual invocation state, not only writable
     { modelInvocable: true, writable: false, sourceGroup: { level1Id: 'third-party-plugin', level1Key: 'third-party-plugin', leafKey: 'third-party-plugin--a', level2Id: 'a', level2Name: 'A', level2Hint: '' } },
     { modelInvocable: false, writable: false, sourceGroup: { level1Id: 'third-party-plugin', level1Key: 'third-party-plugin', leafKey: 'third-party-plugin--a', level2Id: 'a', level2Name: 'A', level2Hint: '' } },
   ]
-  assert.deepEqual(switchSummary(thirdParty), { count: 2, onCount: 1, offCount: 1, writableCount: 0, mixed: false, state: 'read-only' })
+  // 只读组内部有开有关时也标记混合：开关形状要反映真实分歧，只是不可点
+  assert.deepEqual(switchSummary(thirdParty), { count: 2, onCount: 1, offCount: 1, writableCount: 0, mixed: true, state: 'read-only', split: 'mixed' })
   const siblings = [
     ...official,
     { modelInvocable: true, writable: true, sourceGroup: { level1Id: 'external', level1Key: 'external', leafKey: 'external--x', level2Id: 'x', level2Name: 'X', level2Hint: '' } },
@@ -289,7 +286,7 @@ test('category rows are plain headers: no caret, no folding state anywhere', () 
   assert.equal(src.includes('setCollapsed'), false)
   assert.equal(src.includes('smc-fold-title'), false)
   assert.equal(src.includes('smc-rail-fold'), false)
-  const cat = src.slice(src.indexOf('function CategorySection('), src.indexOf('function MasterSwitch('))
+  const cat = src.slice(src.indexOf('function ProjectSection('), src.indexOf('function MasterSwitch('))
   assert.ok(cat.includes("h('h2', { className: 'smc-group-name'"))
   const source = src.slice(src.indexOf('function SourceGroupSection('), src.indexOf('function DetailDrawer('))
   assert.ok(source.includes('h(SkillGrid, { id: bodyId, cards: visibleChildCards, renderCard })'),

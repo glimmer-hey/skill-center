@@ -2,7 +2,6 @@
 name: principle-make-operations-idempotent
 description: "设计会遇到崩溃、重启和重试的命令或循环时用。无论之前跑到哪一步，结果都一样。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Make Operations Idempotent

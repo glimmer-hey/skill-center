@@ -1,7 +1,6 @@
 ---
 name: babysit
 description: "盯一个已开的 PR：修 CI 失败、处理常规评审意见，把它推到可合并状态。开完 PR 后想让 agent 自主跟进时用。"
-disable-model-invocation: true
 ---
 
 # Babysit a PR

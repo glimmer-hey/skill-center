@@ -2,7 +2,6 @@
 name: principle-fix-root-causes
 description: "调试时用。追到系统第一次出错的地方修。只有当被处理的状态本身合理时，加防御代码才算修复。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Fix Root Causes

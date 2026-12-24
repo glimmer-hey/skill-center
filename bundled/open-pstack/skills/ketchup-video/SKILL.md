@@ -1,7 +1,6 @@
 ---
 name: ketchup-video
 description: "和 ketchup 一样汇报进度，但把发生的事做成一段带字幕的短视频。"
-disable-model-invocation: true
 ---
 
 # Ketchup video

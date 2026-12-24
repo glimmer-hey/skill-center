@@ -1,7 +1,6 @@
 ---
 name: correct
 description: "找出 agent 在这个仓库里反复犯的错误，把每类错误改成不可能再犯。层级顺序：架构→类型→报错里写明修法的 lint→测试→文档。"
-disable-model-invocation: true
 ---
 
 # Correct

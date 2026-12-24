@@ -2,7 +2,6 @@
 name: principle-test-behavior-not-implementation
 description: "写、改或保留测试时用。断言用户能观察到的行为，内部实现变了测试不该失败。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Test Behavior, Not Implementation

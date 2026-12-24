@@ -1,7 +1,6 @@
 ---
 name: get-pr-comments
 description: "抓取当前 pull request 的评审意见并汇总。"
-disable-model-invocation: true
 ---
 
 # Get PR comments

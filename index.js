@@ -8,16 +8,18 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createStateStore } from './lib/state.js'
+import { createStateStore, tierOf, scopeOf } from './lib/state.js'
 import { createRoutes } from './lib/routes.js'
 import { createMarket } from './lib/market.js'
-import { createPackStore, installBundledSkillsIfMissing } from './lib/openpstack.js'
+import { createPackStore } from './lib/openpstack.js'
 import { createLocalProvider } from './lib/local-skills.js'
+import { readWorkspacePaths } from './lib/workspaces.js'
 
 export const name = 'skill-center'
 export const inject = ['skills', 'webServer']
 
 const pluginDir = path.dirname(fileURLToPath(import.meta.url))
+let indexWorkspaceCache = null
 
 function harnessHomeDir() {
   const fromEnv = process.env['DSH_HOME']
@@ -29,20 +31,40 @@ export function apply(ctx) {
   const harnessHome = harnessHomeDir()
   const dataDir = path.join(harnessHome, 'skill-center')
   migrateLegacyDataDir(harnessHome, dataDir)
-  // The plugin ships its own localized open-pstack skill pack. On a fresh
-  // installation the pack is copied once into the shared user skills root so
-  // other tools and the model can use it; existing user skills are untouched.
-  try { installBundledSkillsIfMissing(pluginDir) } catch {}
   const store = createStateStore(dataDir)
   const market = createMarket({ dataDir, harnessHome, userSkillsRoot: path.join(os.homedir(), '.agents', 'skills') })
   const packs = createPackStore(dataDir, { pluginDir })
   const runtime = { revision: 0 }
-  // Some host upgrades (or learning presets) narrow skill-filesystem's
-  // default roots so ~/.agents/skills is no longer discovered. The center
-  // still owns a complete view: register a lightweight local provider for
-  // user-installed roots when the host catalog is missing them, or when the
-  // plugin is explicitly configured with `skillRoots`.
-  const localProvider = createLocalProvider(ctx, { runtime, roots: packSkillRoots(ctx) })
+  // Two jobs share one provider:
+  // 1) the localized open-pstack pack shipped inside this package is served
+  //    in place, so the 69 skills exist exactly once on disk (no copy into
+  //    ~/.agents/skills, no second copy to drift);
+  // 2) some host upgrades (or learning presets) narrow skill-filesystem's
+  //    default roots so ~/.agents/skills is no longer discovered. The center
+  //    still owns a complete view, so user-installed roots stay covered too.
+  const localProvider = createLocalProvider(ctx, {
+    runtime,
+    roots: packSkillRoots(ctx),
+    extraRoots: [path.join(pluginDir, 'bundled', 'open-pstack', 'skills')],
+    // The plugin owns each skill's availability; read it live so a switch
+    // takes effect on the next listing instead of needing a rescan.
+    tierOf: (name) => tierOf(store.load(), name),
+    // Isolation is a provider decision: a scoped skill is not listed outside
+    // the workspaces it was assigned to.
+    scopeOf: (name) => scopeOf(store.load(), name),
+    // Which directories count as workspaces; a caller outside all of them is not
+    // a workspace session and sees the whole catalog.
+    workspaceRoots: () => {
+      try {
+        if (!indexWorkspaceCache || Date.now() - indexWorkspaceCache.at > 60_000) {
+          indexWorkspaceCache = { at: Date.now(), roots: readWorkspacePaths(harnessHome).map((w) => w.path) }
+        }
+        return indexWorkspaceCache.roots
+      } catch {
+        return []
+      }
+    },
+  })
 
   try {
     ctx.on('skills/change', () => { runtime.revision += 1 })

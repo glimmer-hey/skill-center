@@ -1,7 +1,6 @@
 ---
 name: show-me-your-work
 description: "为长任务或无人值守的任务维护一份 TSV 决策日志，一行一个决策（时间、阶段、决策、原因、证据、结果）。"
-disable-model-invocation: true
 ---
 
 # Show me your work

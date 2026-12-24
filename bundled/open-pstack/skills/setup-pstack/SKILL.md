@@ -1,7 +1,6 @@
 ---
 name: setup-pstack
 description: "设置每个角色用哪个模型、推理强度多高，生成本机的模型规则文件。新设置在新会话生效。"
-disable-model-invocation: true
 ---
 
 # Setup pstack

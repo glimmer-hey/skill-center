@@ -1,7 +1,7 @@
 ---
 name: architect
 description: "写代码前先画出两种设计（类型、签名、模块边界）再选一种。改动跨越函数边界时用，避免定错结构。"
-disable-model-invocation: true
+user-invocable: false
 ---
 
 # Architect

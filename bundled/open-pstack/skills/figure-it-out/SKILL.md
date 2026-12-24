@@ -1,7 +1,6 @@
 ---
 name: figure-it-out
 description: "没有现成 playbook 时，先为任务设计一套可验证的流程再按它执行。大型迁移、跨多部分改动、离开后还要审查的长任务用。"
-disable-model-invocation: true
 ---
 
 # Figure it out

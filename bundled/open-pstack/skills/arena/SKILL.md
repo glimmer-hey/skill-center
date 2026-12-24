@@ -1,7 +1,6 @@
 ---
 name: arena
 description: "同一任务交给多个模型各做一版，按评分标准选出底版，再把落选版本的长处手工移植进来。重要产物只做一版容易定错形状时用。"
-disable-model-invocation: true
 ---
 
 # Arena

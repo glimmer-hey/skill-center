@@ -1,7 +1,6 @@
 ---
 name: how
 description: "讲清一个子系统怎么运行、新代码该放在哪里。改代码前想理解它、或不确定该归哪个模块时用。"
-disable-model-invocation: true
 ---
 
 # How

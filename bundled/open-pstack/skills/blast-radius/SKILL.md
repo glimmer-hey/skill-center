@@ -1,7 +1,6 @@
 ---
 name: blast-radius
 description: "找出改动可能在别处弄坏什么，并跑真实代码证明改动安全所依赖的关键事实。合并前不放心小 diff 时用。"
-disable-model-invocation: true
 ---
 
 # Blast radius

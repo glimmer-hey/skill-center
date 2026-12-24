@@ -1,7 +1,6 @@
 ---
 name: swarm
 description: "把工作切片分给多个 worker，或让它们竞速做同一件事，最后汇总成一份报告。大量相似检查、覆盖性审查时用。"
-disable-model-invocation: true
 ---
 
 # Swarm

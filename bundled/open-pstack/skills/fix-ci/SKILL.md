@@ -1,7 +1,6 @@
 ---
 name: fix-ci
 description: "找出失败的 PR 检查项，查看日志或外部检查链接，做针对性修复。"
-disable-model-invocation: true
 ---
 
 # Fix CI

@@ -1,7 +1,6 @@
 ---
 name: reframe
 description: "教你这个领域的专业术语，再借相邻领域的类比，用这些词重写你的需求描述。知道想做什么但不知道专业上怎么称呼它时用。"
-disable-model-invocation: true
 ---
 
 Teach the operator the expert words for what they are building. Start from their own files, code and description, not a summary.

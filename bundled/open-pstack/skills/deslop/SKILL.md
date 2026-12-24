@@ -1,7 +1,6 @@
 ---
 name: deslop
 description: "清除 AI 生成的代码冗余（slop），整理代码风格。"
-disable-model-invocation: true
 ---
 
 # Remove AI code slop

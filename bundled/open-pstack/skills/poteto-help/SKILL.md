@@ -1,7 +1,6 @@
 ---
 name: poteto-help
 description: "回答 pstack 怎么用：推荐该用哪个技能、给一条可直接用的提示词、指出答案在哪。只答不做。"
-disable-model-invocation: true
 ---
 
 # Poteto help

@@ -1,7 +1,6 @@
 ---
 name: create-formal-verification-skill
 description: "找出出错代价最高、测试最难覆盖的代码，用形式化工具证明它的一条性质，并在项目里生成可重跑的验证技能。并发、重试、状态机、解析器这类问题用。"
-disable-model-invocation: true
 ---
 
 # Create a formal verification skill

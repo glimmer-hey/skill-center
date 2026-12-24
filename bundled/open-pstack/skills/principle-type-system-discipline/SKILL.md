@@ -2,7 +2,6 @@
 name: principle-type-system-discipline
 description: "设计类型或函数签名时用。让非法状态无法表示，在边界解析外部数据。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Type System Discipline

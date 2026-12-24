@@ -1,7 +1,6 @@
 ---
 name: why
 description: "从提交记录和 PR 讨论里回答「为什么这样设计」，不从代码猜。问设计原因、选型理由、事故复盘时用；推断会标成推断。"
-disable-model-invocation: true
 ---
 
 # Why

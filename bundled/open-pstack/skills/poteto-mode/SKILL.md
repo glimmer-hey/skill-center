@@ -1,7 +1,6 @@
 ---
 name: poteto-mode
 description: "总入口：按固定工作方式完成任务——匹配 playbook、按原则做决定、派子代理、最后自己验证。多步任务、要派子代理或要开 PR 的改动用；每次运行约读入 2.5 万字符。"
-disable-model-invocation: true
 ---
 
 # Poteto mode

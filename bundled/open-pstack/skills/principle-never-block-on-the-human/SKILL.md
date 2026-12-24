@@ -2,7 +2,6 @@
 name: principle-never-block-on-the-human
 description: "想问「要不要做 X」而 X 可以撤销时用。先做，再展示结果，让人来纠正。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Never Block on the Human

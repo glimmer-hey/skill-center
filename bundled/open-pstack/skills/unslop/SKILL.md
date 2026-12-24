@@ -1,7 +1,6 @@
 ---
 name: unslop
 description: "按三十多条规则去掉文字里的 AI 腔，同时保留原意。任何要给人看的文字都能用；poteto-mode 会对每条回复自动应用它。"
-disable-model-invocation: true
 ---
 
 # Unslop

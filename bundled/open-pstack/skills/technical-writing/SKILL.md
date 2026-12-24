@@ -1,7 +1,6 @@
 ---
 name: technical-writing
 description: "分层的技术写作规范：先按 Diátaxis 选文档类型，再按 Google 开发者风格写句子、按 STE 写操作步骤、按 Global English 消除歧义。"
-disable-model-invocation: true
 ---
 
 # Technical writing

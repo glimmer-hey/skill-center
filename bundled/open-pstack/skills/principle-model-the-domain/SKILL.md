@@ -2,7 +2,6 @@
 name: principle-model-the-domain
 description: "写有状态的逻辑，或代码分支很多时用。用状态机、类型模型、查找表代替散落的条件判断。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Model the Domain

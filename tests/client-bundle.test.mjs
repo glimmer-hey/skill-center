@@ -29,12 +29,13 @@ test('clickable modules breathe instead of using a dashed border', () => {
   assert.doesNotMatch(source, /\.smc-kpi--click\{[^}]*border-style:dashed/)
 })
 
-test('skill management is one page with two inline sections, not sub-tabs', () => {
+test('skill management page only manages deletions: categories are fully automatic', () => {
   const manage = source.slice(source.indexOf('function ManageTab(props)'))
   const body = manage.slice(0, manage.indexOf('function MarketTab(props)'))
-  assert.match(body, /'aria-label': '分类管理'/)
   assert.match(body, /'aria-label': '回收站'/)
-  assert.doesNotMatch(body, /useState\('categories'\)/, '不应再有子标签状态')
+  assert.doesNotMatch(body, /'aria-label': '分类管理'/, '分类管理已移除')
+  assert.doesNotMatch(source, /function CategoryAdminTab/, '不应再有分类管理组件')
+  assert.doesNotMatch(source, /api\.setCategory|api\.categories/, '不应再有分类写接口调用')
 })
 
 test('pack panel keeps the release tag next to the version and drops update buttons', () => {
@@ -43,4 +44,13 @@ test('pack panel keeps the release tag next to the version and drops update butt
   assert.match(body, /smc-pack-tag/)
   assert.doesNotMatch(body, /检查更新|更新 open-pstack 技能包/)
   assert.doesNotMatch(source, /PackUpdatePanel/)
+})
+
+test('retired mechanisms stay removed: file switches and link routes', () => {
+  // 写文件开关已被档位取代，软链接隔离已被作用域取代。任何一边回潮都会重新
+  // 出现两套机制互相覆盖的老问题。
+  assert.doesNotMatch(source, /applyInvocation|set-invocation/, '不得再出现写文件的开关调用')
+  assert.doesNotMatch(source, /isolation-link|isolation-unlink/, '不得再出现软链隔离路由')
+  assert.match(source, /set-tier/, '档位接口必须在位')
+  assert.match(source, /set-scope/, '作用域接口必须在位')
 })

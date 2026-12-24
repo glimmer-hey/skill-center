@@ -1,7 +1,6 @@
 ---
 name: maintain-formal-verification-skill
 description: "代码改了而验证没跟上时，把模型重新对齐当前代码，并判断每个失败是模型过时还是代码有 bug。合并或重构碰到被验证代码时用。"
-disable-model-invocation: true
 ---
 
 # Maintain a formal verification skill

@@ -1,7 +1,6 @@
 ---
 name: make-pr-easy-to-review
 description: "清理吵闹的提交历史、改进 PR 描述、补充评审指引，让 PR 更好审，且不改变代码行为。"
-disable-model-invocation: true
 ---
 
 # Make PR Easy to Review

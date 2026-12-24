@@ -1,7 +1,6 @@
 ---
 name: thermo-nuclear-review
 description: "对分支改动做全面的安全与正确性审计：缺陷、行为破坏、安全问题、开发体验退化、功能开关泄漏。"
-disable-model-invocation: true
 ---
 
 # Thermo Nuclear Review

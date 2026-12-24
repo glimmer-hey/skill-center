@@ -1,7 +1,6 @@
 ---
 name: sharpen
 description: "让任务更深而不是更大，然后重写你的提示词。需求写得很浅、想知道专业人士会怎么做时用。"
-disable-model-invocation: true
 ---
 
 I want a deeper version of this task, not a bigger one. Before rewriting it, do four things:

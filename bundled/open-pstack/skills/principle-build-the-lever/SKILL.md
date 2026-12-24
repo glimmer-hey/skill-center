@@ -2,7 +2,6 @@
 name: principle-build-the-lever
 description: "任何不简单的工作时用。写脚本、codemod 或生成器来完成或证明它，不手工做。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Build the Lever

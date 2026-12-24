@@ -2,7 +2,6 @@
 name: principle-migrate-callers-then-delete-legacy-apis
 description: "新内部 API 上线而旧调用方还在时用。在同一轮里迁移调用方并删掉旧 API。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Migrate Callers Then Delete Legacy APIs

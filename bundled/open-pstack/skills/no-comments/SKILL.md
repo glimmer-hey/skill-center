@@ -1,7 +1,6 @@
 ---
 name: no-comments
 description: "派 comment-sicko 子代理审查注释：删掉复述代码的注释、修掉注释掩盖的变通写法、把注释里的约束改写成类型、测试或 lint。"
-disable-model-invocation: true
 ---
 
 # No comments

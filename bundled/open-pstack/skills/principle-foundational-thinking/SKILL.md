@@ -2,7 +2,6 @@
 name: principle-foundational-thinking
 description: "写逻辑之前用。先定核心类型和数据结构，后面的代码自然清楚。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Foundational Thinking

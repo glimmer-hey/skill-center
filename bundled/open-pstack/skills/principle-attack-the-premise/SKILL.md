@@ -2,7 +2,6 @@
 name: principle-attack-the-premise
 description: "基于同一个前提的两个修复都失败时用。先写下前提并直接验证它。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Attack the Premise

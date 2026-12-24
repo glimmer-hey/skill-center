@@ -2,7 +2,6 @@
 name: principle-outcome-oriented-execution
 description: "分阶段的重写或迁移时用。直接收敛到目标架构，不为中间状态写临时兼容代码。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Outcome-Oriented Execution

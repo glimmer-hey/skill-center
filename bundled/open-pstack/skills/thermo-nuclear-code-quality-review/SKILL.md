@@ -1,7 +1,6 @@
 ---
 name: thermo-nuclear-code-quality-review
 description: "做极其严格的可维护性审查：抽象质量、巨型文件、意大利面式条件膨胀。"
-disable-model-invocation: true
 ---
 
 # Thermo-Nuclear Code Quality Review

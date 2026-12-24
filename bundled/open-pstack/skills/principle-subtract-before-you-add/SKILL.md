@@ -2,7 +2,6 @@
 name: principle-subtract-before-you-add
 description: "安排新增、重构或重写的顺序时用。先删掉死代码和多余校验，再在更简单的基础上构建。"
 user-invocable: false
-disable-model-invocation: true
 ---
 
 # Subtract Before You Add
