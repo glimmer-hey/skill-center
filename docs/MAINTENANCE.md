@@ -8,7 +8,7 @@
 
 1. 在 DeepSeek Harness 的**插件（Plugins）→ 安装插件**选择本仓库 `https://github.com/glimmer-hey/skill-center` 或已发布的安装包。公开源可匿名拉取；不要贴个人令牌到插件代码、Issue 或 README。
 2. 更新插件包后启用，**刷新或重新打开 Harness 窗口，再点「技能中心」**以确认客户端新代码已加载。打开左侧「技能中心」，默认按来源分级展示。
-3. 技能包更新随插件版本走，界面不再提供「检查更新 / 更新技能包」按钮。发现上游 `open-pstack` 有新版本时，用 `node scripts/openpstack-update.mjs prepare` 拉取并出计划、完成适配审查后 `apply` 到本机，再把新版打回 `bundled/open-pstack/`（同步 `VERSION` 与 `package.json` 的版本），随下一次插件发版一起发布。下载包校验 sha512，保留中文简介与调用开关，删除移入废纸篓；`make-bot-ui` 永久排除。
+3. 技能包更新随插件版本走，界面不再提供「检查更新 / 更新技能包」按钮。`bundled/open-pstack/skills/` 是唯一正本：发现上游有新版本时，`npm pack open-pstack@<版本>` 解包到临时目录，先把技能树与正本逐文件比对（只在本地有的文件要先查清再覆盖），除 `SKILL.md` 外一律取上游；`SKILL.md` 只保留本地的 `description`、`user-invocable`、`disable-model-invocation` 三个字段，正文用上游。同步 `VERSION` 与 `package.json` 的 `version` / `releasedAt`（取 `npm view open-pstack time` 的真实时间），`make-bot-ui` 永久排除，跑全量测试后随下一次插件发版一起发布。临时目录用完移入废纸篓。
 4. 新装时插件自带的 69 技能仅在目标目录已有同名技能时保留用户副本；用插件内置版本升级时会同步内置的技能内容。
 
 ### 维护者：本 Git 仓库

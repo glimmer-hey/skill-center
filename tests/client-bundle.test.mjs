@@ -39,10 +39,14 @@ test('clickable modules breathe instead of using a dashed border', () => {
   assert.doesNotMatch(source, /\.smc-kpi--click\{[^}]*border-style:dashed/)
 })
 
-test('skill management page only manages deletions: categories are fully automatic', () => {
-  const manage = source.slice(source.indexOf('function ManageTab(props)'))
-  const body = manage.slice(0, manage.indexOf('function MarketTab(props)'))
-  assert.match(body, /'aria-label': '回收站'/)
+test('deleted skills sit on the install page; no page edits categories', () => {
+  // 回收站与安装是同一件事的两头（装进来、弄回来），所以它跟着市场页走，
+  // 不再为它单开一级标签。分类则是全自动的，任何一级页都不留写入口。
+  const start = source.indexOf('function MarketTab(props)')
+  assert.ok(start > 0, '市场页还在')
+  const body = source.slice(start, source.indexOf('const CSS = `', start))
+  assert.match(body, /'aria-label': '回收站'/, '回收站挂在市场页里')
+  assert.doesNotMatch(source, /function ManageTab/, '不应再有一级「技能管理」壳页')
   assert.doesNotMatch(body, /'aria-label': '分类管理'/, '分类管理已移除')
   assert.doesNotMatch(source, /function CategoryAdminTab/, '不应再有分类管理组件')
   assert.doesNotMatch(source, /api\.setCategory|api\.categories/, '不应再有分类写接口调用')
@@ -63,4 +67,17 @@ test('retired mechanisms stay removed: file switches and link routes', () => {
   assert.doesNotMatch(source, /isolation-link|isolation-unlink/, '不得再出现软链隔离路由')
   assert.match(source, /set-tier/, '档位接口必须在位')
   assert.match(source, /set-scope/, '作用域接口必须在位')
+})
+
+test('a broken view stays inside the panel instead of unmounting it', () => {
+  // 面板渲染抛错时 React 会卸载整棵树，宿主界面随之回到会话——用户看到的是
+  // 「点进技能中心，一秒后弹回」。边界必须存在，且不能依赖 React.Component：
+  // 宿主给的 React 可能没有导出它，那样边界自己就构造不出来。
+  assert.match(source, /function PanelBoundary\(props\)/)
+  assert.doesNotMatch(source, /extends\s+React\.Component/, '不要依赖宿主的 React.Component')
+  assert.match(source, /h\(PanelBoundary, \{ render:/, '主面板入口要套上边界')
+  // 快照是外部数据：字段缺失不该在渲染期抛 TypeError
+  assert.match(source, /function normalizeSnapshot\(raw\)/)
+  assert.match(source, /categories: Array\.isArray\(raw\.categories\)/)
+  assert.match(source, /const d = normalizeSnapshot\(await api\.snapshot\(\)\)/)
 })

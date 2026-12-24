@@ -88,7 +88,6 @@ skill-center/
 ├── cordis.patch.yml / package.json # 插件清单及打包白名单
 ├── bundled/open-pstack/       # 69 个技能、版本、上游许可与声明
 ├── lib/                       # 数据、分类、开关、安全删除、后台更新
-├── scripts/openpstack-update.mjs # prepare / plan / apply / status
 ├── docs/                      # 三类文档，见下方索引
 │   ├── MAINTENANCE.md         # 更新、发版与复查清单
 │   ├── PROVENANCE.md          # 代码与技能的上游来源与许可

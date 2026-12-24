@@ -482,33 +482,30 @@ function writeWorkspaces(home, roots) {
   })
 }
 
-test('set-scope-at answers per workspace and never widens a skill by accident', async () => {
+test('hiding one project writes a blacklist, so a new workspace still sees the skill', async () => {
+  // 逐工作区勾选那份接口已随批量条一起删除；同样的意图现在由抽屉里的
+  // 「仅在这些可见 / 除这些之外」表达，规则必须一致：只藏一个项目时写黑名单，
+  // 不能写成只有一项的白名单——否则将来新建的工作区会无辜地看不到它。
   const home = tmpdir()
   const one = tmpdir()
   writeWorkspaces(home, [one])
   const sk = makeSkill(home, 'alpha', '---\nname: alpha\ndescription: 单元测试与回归\n---\nbody\n')
   const { routes, store } = makeHarness([sk], home, { harnessHome: home })
 
-  // Hiding a global skill at its own workspace needs a blacklist, not a
-  // one-item whitelist, so a workspace created later still sees it.
-  const off = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: one, visible: false } })
+  const off = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'except', roots: [one] } })
   assert.equal(off.status, 200)
-  assert.deepEqual(off.body.changed, ['alpha'])
-  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one] })
+  // 抽屉里点的是人做的决定，要带手改标记，之后的矩阵重算才绕开它
+  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one], manual: true })
 
-  // Repeating it is a no-op, so a stray second click cannot flip the state.
-  const again = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: one, visible: false } })
-  assert.deepEqual(again.body.changed, [])
-  assert.deepEqual(store.load().scopes.alpha, { mode: 'except', roots: [one] })
-
-  const on = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: one, visible: true } })
-  assert.deepEqual(on.body.changed, ['alpha'])
+  // 抽屉里点「恢复全局」就是删掉这条限制
+  const on = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'global' } })
+  assert.equal(on.status, 200)
   assert.equal(store.load().scopes.alpha, undefined, '恢复可见就是回到全局')
 
-  const bad = await call(routes, 'set-scope-at', { method: 'POST', body: { names: ['alpha'], root: '/nowhere/else', visible: false } })
+  const bad = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'except', roots: ['/nowhere/else'] } })
   assert.equal(bad.status, 400, '没登记过的工作区不能当目标')
-  const junk = await call(routes, 'set-scope-at', { method: 'POST', body: { names: [], root: one, visible: false } })
-  assert.equal(junk.status, 400)
+  const junk = await call(routes, 'set-scope', { method: 'POST', body: { name: 'alpha', mode: 'except', roots: [] } })
+  assert.equal(junk.status, 400, '空的限制没有意义')
 })
 
 test('snapshot reports what the advertised catalog costs, and what 只露名字 would save', async () => {

@@ -78,6 +78,21 @@ test('scanStep reuses unchanged files and reports what is left', async () => {
   assert.equal(third.reused, 2, '文件没变就不重读')
 })
 
+test('scanStep records the session directory so a call can be attributed to a project', async () => {
+  const dir = tmpdir()
+  const a = writeLog(dir, 'p/s/session.v4.jsonl', [
+    { type: 'session', id: 's', cwd: '/proj/x' },
+    skillCall('tdd', 10),
+  ])
+  const cache = {}
+  await scanStep([a], cache, {})
+  assert.equal(cache[a].cwd, '/proj/x', '首行的工作目录要记下来，否则调用归不到项目')
+
+  const again = await scanStep([a], cache, {})
+  assert.equal(again.scanned, 0)
+  assert.equal(again.reused, 1, '记录完整时正常命中缓存')
+})
+
 test('aggregateUsage sums across files and keeps the newest time', () => {
   const usage = aggregateUsage({
     '/a': { counts: { tdd: 2, how: 1 }, last: { tdd: 100, how: 50 } },

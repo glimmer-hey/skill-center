@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { commonAncestor, projectRoots, skillsForRoot, localSkillNames, projectRootOf, isolationUnits } from '../lib/workspaces.js'
+import { commonAncestor, projectRoots, skillsForRoot, localSkillNames, projectRootOf, isolationUnits, unitsFromProjects } from '../lib/workspaces.js'
 
 test('commonAncestor finds the deepest shared directory', () => {
   assert.equal(commonAncestor(['/a/b/c/d', '/a/b/c/e', '/a/b/c/f/g']), '/a/b/c')
@@ -102,4 +102,29 @@ test('isolationUnits folds workspaces into one unit per project root', () => {
   // 项目根整段生效：落在子目录里的会话按前缀命中同一个根
   assert.ok(a1.startsWith(byRoot[projA].root + path.sep))
   fs.rmSync(base, { recursive: true, force: true })
+})
+
+test('the project list is the authority, not `.git`', () => {
+  const list = {
+    '/w/one': { name: '第一个' },
+    '/w/two/repo-a': { name: 'repo-a' },
+  }
+  const live = ['/w/one', '/w/one/sub/deeper', '/w/two/repo-a', '/w/two/repo-b']
+  const units = unitsFromProjects(list, live)
+  const byRoot = Object.fromEntries(units.map((u) => [u.root, u]))
+
+  // 一个目录不必有 .git 就能当项目根，子工作区自动归到它名下
+  assert.deepEqual(byRoot['/w/one'].workspaces, ['/w/one', '/w/one/sub/deeper'])
+  assert.equal(byRoot['/w/one'].name, '第一个', '改名后的名字来自清单')
+  // 同一父目录下的两个仓库可以各占一行
+  assert.deepEqual(byRoot['/w/two/repo-a'].workspaces, ['/w/two/repo-a'])
+  assert.equal(byRoot['/w/two/repo-b'], undefined, '没有列进清单的目录不成行，但仍可单独设范围')
+  assert.equal(units.length, 2)
+  assert.equal(byRoot['/w/one'].origin, 'list')
+
+  // 空清单回落到自动识别，交给调用方
+  assert.equal(unitsFromProjects({}, live), null)
+  assert.equal(unitsFromProjects(null, live), null)
+  // 非法条目被忽略，不会造出一行指向相对路径的东西
+  assert.deepEqual(unitsFromProjects({ 'relative/dir': {}, '': {} }, live), null)
 })

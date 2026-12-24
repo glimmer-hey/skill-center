@@ -23,12 +23,49 @@ function makeSkill(root, name) {
   return dir
 }
 
+test('readSessionCwds ignores sessions that never ran a turn', () => {
+  const home = tmp('iso-turn-')
+  const dir = path.join(home, 'storages', 'session_projcache', 'sessions')
+  fs.mkdirSync(dir, { recursive: true })
+  const mk = (name, cwd, lastTurn) => fs.writeFileSync(path.join(dir, name), JSON.stringify({
+    record: { identity: { cwd }, rows: { turnBoundary: { val: { lastTurn } } } },
+  }))
+  mk('empty.json', '/w/opened-but-empty', 0)
+  mk('real.json', '/w/worked-in', 3)
+  // 老格式没有该字段：宁可算进来，也不要凭空把项目藏掉
+  fs.writeFileSync(path.join(dir, 'legacy.json'), JSON.stringify({ record: { identity: { cwd: '/w/old-format' } } }))
+  assert.deepEqual(readSessionCwds(home).sort(), ['/w/old-format', '/w/worked-in'])
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
 test('linkTargets keeps only folders that both were registered and hosted a session', () => {
   const list = linkTargets({
     workspaces: ['/a/one', '/a/two', '/a/three'],
     sessionCwds: ['/a/one', '/a/three', '/a/elsewhere'],
   })
   assert.deepEqual(list, ['/a/one', '/a/three'])
+})
+
+test('linkTargets counts a session started in a sub directory', () => {
+  const list = linkTargets({
+    workspaces: ['/a/proj', '/a/idle'],
+    // 宿主会从会话目录向上解析项目根，所以在子目录开会话也算这个项目开过
+    sessionCwds: ['/a/proj/src/deep'],
+  })
+  assert.deepEqual(list, ['/a/proj'], '严格相等会把整个工作区误判成没开过会话')
+})
+
+test('readSessionCwds has no silent file cap', () => {
+  const home = tmp('iso-cap-')
+  const dir = path.join(home, 'storages', 'session_projcache', 'sessions')
+  fs.mkdirSync(dir, { recursive: true })
+  // 超过历史上的 5000 上限一小截就够说明问题
+  for (let i = 0; i < 5100; i += 1) {
+    fs.writeFileSync(path.join(dir, 's' + i + '.json'), JSON.stringify({ record: { identity: { cwd: '/w/' + i } } }))
+  }
+  const cwds = readSessionCwds(home)
+  assert.equal(cwds.length, 5100, '文件多了也不能静默丢工作区')
+  fs.rmSync(home, { recursive: true, force: true })
 })
 
 test('readSessionCwds reads the recorded working directory', () => {
