@@ -51,7 +51,7 @@ test('scope: the blacklist is the exact inverse of the whitelist', () => {
   assert.equal(state.scopes.demo, undefined)
 })
 
-test('provider hides a scoped skill outside its workspaces', async () => {
+test('provider switches a scoped skill off outside its workspaces instead of dropping it', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-prov-'))
   const skillDir = path.join(dir, 'demo')
   fs.mkdirSync(skillDir)
@@ -73,17 +73,25 @@ test('provider hides a scoped skill outside its workspaces', async () => {
   try {
     const inside = await registered.list({ cwd: '/w/one/sub' })
     assert.deepEqual(inside.candidates.map((c) => c.name), ['demo'], '命中工作区内应可见')
+    assert.equal(inside.candidates[0].invocation.modelInvocable, true)
 
+    // 关键契约：工作区外仍然「列出」，但两个调用开关都关掉。
+    // 直接不列是遮不住的——宿主自带的扫描器还会另外提供一份同名技能，
+    // 注册表按 rank 取第一个同名候选，不列就等于把位置让给宿主那份。
     const outside = await registered.list({ cwd: '/w/two' })
-    assert.deepEqual(outside.candidates.map((c) => c.name), [], '工作区外必须真的看不到')
+    assert.deepEqual(outside.candidates.map((c) => c.name), ['demo'], '必须仍然列出，否则遮不住宿主那份同名副本')
+    assert.equal(outside.candidates[0].invocation.modelInvocable, false, '模型不可调用才算隔离')
+    assert.equal(outside.candidates[0].invocation.userInvocable, false, '用户也不该从斜杠菜单摸到它')
 
     const noCwd = await registered.list({})
     assert.deepEqual(noCwd.candidates.map((c) => c.name), ['demo'], '无 cwd 时保守放行')
+    assert.equal(noCwd.candidates[0].invocation.modelInvocable, true)
 
     // 工作区之外（管理页、宿主自身上下文）不是隔离语境，不能把技能藏起来
     const outsideAll = await registered.list({ cwd: '/elsewhere/notes' })
     assert.deepEqual(outsideAll.candidates.map((c) => c.name), ['demo'],
       '不在任何工作区里时应当放行，否则管理页会看不见自己刚设过作用域的技能')
+    assert.equal(outsideAll.candidates[0].invocation.modelInvocable, true)
 
     assert.ok(await registered.get({ name: 'demo' }, { cwd: '/w/one' }))
     assert.equal(await registered.get({ name: 'demo' }, { cwd: '/w/two' }), undefined,

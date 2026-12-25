@@ -41,7 +41,7 @@ BK=~/.Trash/skill-center-nodecopy-$(date +%Y%m%d-%H%M%S)
 mv <副本路径> "$BK"
 # 2) 从仓库同步一份新的
 mkdir -p <副本路径>
-rsync -a --exclude '.git' --exclude 'node_modules' --exclude '.DS_Store' /Users/heyang/Projects/skill-center/ <副本路径>/
+rsync -a --exclude '.git' --exclude 'node_modules' --exclude '.DS_Store' <仓库目录>/ <副本路径>/
 # 3) 复核版本与关键文件，再重载插件
 node -p "require('<副本路径>/package.json').version"
 ```

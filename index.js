@@ -32,7 +32,13 @@ export function apply(ctx) {
   const dataDir = path.join(harnessHome, 'skill-center')
   migrateLegacyDataDir(harnessHome, dataDir)
   const store = createStateStore(dataDir)
-  const market = createMarket({ dataDir, harnessHome, userSkillsRoot: path.join(os.homedir(), '.agents', 'skills') })
+  // Skills this plugin owns but did not ship: installed, created or moved here.
+  // Deliberately NOT a directory the host's own scanner reads — a copy under
+  // `~/.agents/skills` or `~/.DSH/skills` is served by the agent
+  // preset's provider in a nearer layer, which no flag or rank of ours can
+  // shadow, so a skill living there can never be isolated.
+  const managedSkillsRoot = path.join(harnessHome, 'skill-center-skills')
+  const market = createMarket({ dataDir, harnessHome, userSkillsRoot: managedSkillsRoot })
   const packs = createPackStore(dataDir, { pluginDir })
   const runtime = { revision: 0 }
 
@@ -46,7 +52,7 @@ export function apply(ctx) {
   const localProvider = createLocalProvider(ctx, {
     runtime,
     roots: packSkillRoots(ctx),
-    extraRoots: [path.join(pluginDir, 'bundled', 'open-pstack', 'skills')],
+    extraRoots: [path.join(pluginDir, 'bundled', 'open-pstack', 'skills'), managedSkillsRoot],
     // The plugin owns each skill's availability; read it live so a switch
     // takes effect on the next listing instead of needing a rescan.
     tierOf: (name) => tierOf(store.load(), name),
@@ -73,6 +79,7 @@ export function apply(ctx) {
 
   const routes = createRoutes({
     ctx, store, runtime, market, harnessHome, packs, pluginDir,
+    userSkillsRoot: managedSkillsRoot,
     onRescan: () => { try { localProvider.rescan() } catch {} },
   })
   ctx.effect(() => () => localProvider.dispose(), 'skill-center: local provider')

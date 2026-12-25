@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
       snapshot: () => apiCall('snapshot'),
       detail: (name) => apiCall('detail', { params: { name } }),
       setTier: (name, tier) => apiCall('set-tier', { method: 'POST', body: { name, tier } }),
+      adoptSkill: (name) => apiCall('adopt-skill', { method: 'POST', body: { name } }),
       isolation: () => apiCall('isolation'),
       usageScan: () => apiCall('usage-scan', { method: 'POST', body: {} }),
       scopeSuggest: () => apiCall('scope-suggest'),
@@ -241,9 +242,9 @@ window.__ModuleLoader__.load({
       // 否则指标带又会和动作组混在一起。
       const tappable = typeof props.onClick === 'function'
       return h(tappable ? 'button' : 'div', {
-        className: 'smc-kpi' + (tappable ? ' smc-kpi--stat' : ''),
+        className: 'smc-kpi' + (tappable ? ' smc-kpi--stat' : '') + (tappable && props.active ? ' is-active' : ''),
         title: props.title || undefined,
-        ...(tappable ? { type: 'button', onClick: props.onClick } : {}),
+        ...(tappable ? { type: 'button', onClick: props.onClick, 'aria-pressed': props.active ? 'true' : 'false' } : {}),
       },
         h('div', { className: 'smc-kpi-main' },
           h('div', { className: 'smc-kpi-value' },
@@ -390,6 +391,12 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'smc-name', title: s.name }, s.name),
             s.isNew ? h(Badge, { tone: 'new' }, '新') : null,
             h('span', { className: 'smc-source', title: '来源：' + (s.source || '') }, s.sourceLabel || s.source),
+            isAdoptable(s) ? h('button', {
+              type: 'button',
+              className: 'smc-adopt-chip',
+              title: '移到插件自有目录：留在用户技能目录里就没法按项目隔离',
+              onClick: (e) => { e.stopPropagation(); props.onAdopt(s) },
+            }, '收归') : null,
             s.install ? h('span', {
               className: 'smc-install-chip smc-install-chip--' + (s.install.kind || 'other'),
               title: '安装来源：' + installLabel(s.install) + (s.install.installedAt ? '（' + fmtDate(s.install.installedAt) + ' 安装）' : ''),
@@ -425,6 +432,16 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 还能不能「收归」：技能还在宿主会扫的用户技能目录里。
+     * 只要还躺在那儿，宿主预设层就会用那一份，本插件的可见范围与开关都盖不住它；
+     * 搬进自有目录之后才轮得到插件说话。
+     */
+    function isAdoptable(skill) {
+      const src = String((skill && skill.source) || '')
+      return String((skill && skill.provider) || '') === 'skill-center-local' && src.startsWith('user-')
+    }
+
     // Project isolation: one block per top-level folder, listing the skills that
     // folder's workspaces can see. Paths come from the host, never hard-coded.
     function foreignTierOf(skill) {
@@ -455,6 +472,20 @@ window.__ModuleLoader__.load({
       if (!scope || scope.mode === 'global') return '全局'
       const n = (scope.roots || []).length
       return scope.mode === 'scoped' ? '仅 ' + n + ' 个项目' : '除 ' + n + ' 个项目外'
+    }
+
+    /**
+     * 技能的中文功能概念：取描述的第一句，够短才用。
+     * 明细里只露英文 id 时，人得先记住每个 id 是干什么的才敢点「确定应用」；
+     * 描述本身是英文的（少数技能）对中文界面没帮助，退回分类名。
+     */
+    function shortGloss(description, fallback) {
+      // 括号里多半是例子与限定条件，先删掉再取首句，免得截断后留下半截括号。
+      const text = String(description || '').replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, ' ').trim()
+      if (text === '') return fallback || ''
+      const first = (text.split(/[。；;.]/)[0] || text).trim()
+      const cut = first.length > 22 ? first.slice(0, 22) + '…' : first
+      return /[\u4e00-\u9fa5]/.test(cut) ? cut : (fallback || '')
     }
 
     function DetailDrawer(props) {
@@ -707,7 +738,8 @@ window.__ModuleLoader__.load({
       ]],
       ['可见范围怎么生效', [
         '按路径前缀生效：给一个目录设范围，它下面所有子目录自动跟随。',
-        '「仅这些」只在这些项目可见；「除此以外」在这些项目隐藏、其它照旧。由 provider 列目录时过滤，不复制文件、不做软链。',
+        '「仅这些」只在这些项目可见；「除此以外」在这些项目隐藏、其它照旧。不复制文件、不做软链。',
+        '做法是「列出但关掉调用开关」：宿主的技能注册表按层合并，光是「不列出」遮不住另一层的同名技能，只有占住同名位置再把开关关掉才真看不见。',
       ]],
       ['配置隔离', [
         '一张「项目 × 分类」表：勾上＝这个项目要这一类，技能跟着自己所属的分类走，改一格影响一批。',
@@ -721,7 +753,8 @@ window.__ModuleLoader__.load({
         '词面匹配分不清「项目需要」与「笔记里提到」，所以预填是建议，留哪些格子由你定。',
       ]],
       ['谁说了算', [
-        '宿主内置与第三方插件的技能由各自的 provider 注册，本插件改不了档位、也做不了隔离，不参与建议。',
+        '只有本插件自己提供的技能（内置包与插件数据目录）才能隔离：它们只存在于本插件能控制的目录里。',
+        '宿主内置、第三方插件、以及仍放在 ~/.agents/skills 或宿主技能目录里的技能，由各自的 provider 供给，且宿主预设层优先，隔离管不到，始终可见。',
         '项目清单是分组的正本（路径前缀），不依赖 .git；首次按 .git 给出初稿，之后以清单为准。',
         '只有跑过至少一轮对话的会话才算数：打开即关的空会话不会让目录变成项目。',
       ]],
@@ -852,6 +885,8 @@ window.__ModuleLoader__.load({
       // 收起的筛选里有几个在用：按钮上直接显示，免得「明明筛了什么」看不出来。
       const moreCount = (sourceFilter !== 'all' ? 1 : 0) + (scopeFilter !== 'all' ? 1 : 0)
       const anyFilter = !!(query || categoryFilter !== 'all' || sourceFilter !== 'all' || scopeFilter !== 'all' || stateFilter !== 'all')
+      // 已在这一项上就退回全部，否则先清空再落到这一项：点数字看到的条数就是筛出来的条数。
+      const onlyStat = (already, apply) => { resetFilters(); if (!already) apply() }
       const resetFilters = () => {
         setQuery(''); setCategoryFilter('all'); setSourceFilter('all'); setScopeFilter('all'); setStateFilter('all')
       }
@@ -862,15 +897,36 @@ window.__ModuleLoader__.load({
           '新发现 ' + d.newCount + ' 个技能：' + cards.filter((s) => s.isNew).map((s) => s.name).join('、')) : null,
         h('div', { className: 'smc-topline' },
           h('div', { className: 'smc-kpis' },
-            h(Kpi, { value: d.total, label: '技能总数' }),
-            h(Kpi, { value: onCount, label: '模型可调用' }),
+            // 指标即筛选：点一下只留这一类，再点一次退回全部。数字与列表始终对得上，
+            // 因为点之前会先把别的筛选清掉；「技能总数」就是那个「退回全部」。
+            h(Kpi, {
+              value: d.total,
+              label: '技能总数',
+              active: !anyFilter,
+              title: anyFilter ? '点一下清空筛选，看全部 ' + d.total + ' 个' : '当前就是全部',
+              onClick: anyFilter ? resetFilters : null,
+            }),
+            h(Kpi, {
+              value: onCount,
+              label: '模型可调用',
+              active: stateFilter === 'on',
+              title: onCount > 0 ? '点一下只看这 ' + onCount + ' 个可调用的技能' : '没有可调用的技能',
+              onClick: onCount > 0 ? () => onlyStat(stateFilter === 'on', () => setStateFilter('on')) : null,
+            }),
             h(Kpi, {
               value: offCount,
               label: '模型不可调用',
+              active: stateFilter === 'off',
               title: offCount > 0 ? '点一下只看这 ' + offCount + ' 个' : '没有模型不可调用的技能',
-              onClick: offCount > 0 ? () => { setStateFilter('off'); setQuery('') } : null,
+              onClick: offCount > 0 ? () => onlyStat(stateFilter === 'off', () => setStateFilter('off')) : null,
             }),
-            h(Kpi, { value: limitedCount, label: '范围有限制' }),
+            h(Kpi, {
+              value: limitedCount,
+              label: '范围有限制',
+              active: scopeFilter === 'scoped',
+              title: limitedCount > 0 ? '点一下只看这 ' + limitedCount + ' 个受限的技能' : '没有受限的技能',
+              onClick: limitedCount > 0 ? () => onlyStat(scopeFilter === 'scoped', () => setScopeFilter('scoped')) : null,
+            }),
             h(Kpi, {
               value: fmtTokens(d.contextTokens),
               unit: 'token',
@@ -996,7 +1052,7 @@ window.__ModuleLoader__.load({
               renderCard: (s) => h(SkillCard, {
                 key: s.name, skill: s, busy: props.busyName,
                 sharedUpdate: g.sharedUpdate,
-                onOpen: props.onOpen, onSetTier: props.onSetTier,
+                onOpen: props.onOpen, onSetTier: props.onSetTier, onAdopt: props.onAdopt,
               }),
             })
           ))
@@ -1312,6 +1368,23 @@ window.__ModuleLoader__.load({
       }, [decisions])
 
       const pending = stats.changed
+      // 待写入明细：拿「已存的」与「推导出来的」逐条对照，显示 从 → 到
+      const pendingRows = useMemo(() => {
+        if (!plan) return []
+        const stored = (suggest && suggest.stored) || {}
+        return decisions.filter((d) => d.changed).map((d) => {
+          const before = stored[d.name] || { mode: 'global', roots: [] }
+          return {
+            name: d.name,
+            gloss: shortGloss(d.description, d.categoryName),
+            from: scopeWords(before),
+            to: scopeWords(d),
+            toGlobal: d.mode === 'global',
+          }
+        }).sort((a, b) => a.name.localeCompare(b.name))
+      }, [plan, decisions, suggest])
+      const pendingToGlobal = pendingRows.filter((r) => r.toGlobal).length
+      const pendingToScoped = pendingRows.length - pendingToGlobal
       const minCorpus = (suggest && suggest.rule && suggest.rule.minCorpus) || 8000
 
       /* ── 矩阵：列头点一下整列勾上/清掉，行头管项目本身 ── */
@@ -1463,6 +1536,22 @@ window.__ModuleLoader__.load({
                   '没有待写入的改动'))
         ),
 
+        pendingRows.length
+          ? h('details', { className: 'smc-iso-pending' },
+            h('summary', null,
+              h('span', null, '待写入 ' + pendingRows.length + ' 项'),
+              h('span', { className: 'smc-sum-hint' },
+                pendingToScoped + ' 项设为有范围 · ' + pendingToGlobal + ' 项清回全局')),
+            h('div', { className: 'smc-pending-list' },
+              ...pendingRows.map((r) => h('div', { key: r.name, className: 'smc-pending-row' },
+                // 名称后面跟一句中文功能概念：只有 id 时看不出这行到底在改什么。
+                h('span', { className: 'smc-pending-name', title: r.gloss ? r.name + '：' + r.gloss : r.name },
+                  r.name,
+                  r.gloss ? h('span', { className: 'smc-pending-gloss' }, ' · ' + r.gloss) : null),
+                h('span', { className: 'smc-pending-from' }, r.from),
+                h('span', { className: 'smc-pending-arrow', 'aria-hidden': 'true' }, '→'),
+                h('span', { className: 'smc-pending-to' + (r.toGlobal ? ' is-off' : '') }, r.to)))))
+          : null,
         released
           ? h('div', { className: 'smc-iso-released' },
             h('span', null, '当前已全部恢复全局：隔离没有生效，矩阵暂时不参与。'),
@@ -1474,6 +1563,11 @@ window.__ModuleLoader__.load({
             categories.filter((c) => exemptIds.has(c.id)).map((c) => c.name).join('、'),
             '。这三类是跨项目通用的方法论，固定全局；要关掉其中某个技能，到「技能清单」把它的调用档位设为「关闭」。')
           : null,
+        // 能力边界写在这里，别让人以为表上没出现的就是漏了：宿主的预设层直接扫
+        // 用户技能目录，那份同名技能我们盖不住，隔离只能覆盖本插件自己提供的那部分。
+        h('p', { className: 'smc-iso-exempt' },
+          '隔离只管本插件提供的技能：',
+          '宿主官方包、你自己装的插件、以及仍放在 ~/.agents/skills 或宿主技能目录里的技能由各自的 provider 供给，在所有会话始终可见，不计入上表。'),
         h('div', { className: 'smc-iso-summary' },
           h('span', null, '项目 ' + units.length),
           h('span', null, '技能 ' + stats.skills),
@@ -1935,6 +2029,9 @@ window.__ModuleLoader__.load({
 .smc-kpi--stat{cursor:pointer;font:inherit;color:inherit;text-align:center}
 .smc-kpi--stat:hover{background:var(--dsw-alias-bg-layer-2)}
 .smc-kpi--stat:hover .smc-kpi-value{color:var(--dsw-alias-brand-primary)}
+.smc-kpi--stat.is-active .smc-kpi-value,.smc-kpi--stat.is-active:hover .smc-kpi-value{color:var(--dsw-alias-brand-primary)}
+.smc-kpi--stat.is-active{background:var(--dsw-alias-bg-layer-2)}
+.smc-kpi--stat.is-active .smc-kpi-label{color:var(--dsw-alias-brand-primary)}
 .smc-kpi--click{cursor:pointer;font:inherit;color:inherit;flex:0 0 auto;justify-content:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-right:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);animation:smc-breathe 3.2s ease-in-out infinite}
 .smc-kpi--click .smc-kpi-main{flex-direction:row;align-items:center;gap:5px}
 .smc-kpi--click .smc-kpi-value{font-size:13px;line-height:1}
@@ -1996,6 +2093,8 @@ window.__ModuleLoader__.load({
 .smc-card:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
 .smc-card--new{border-left:3px solid var(--dsw-alias-brand-primary)}
 .smc-card--busy{opacity:.65}
+.smc-adopt-chip{font:inherit;font-size:10.5px;line-height:1;padding:2px 5px;border-radius:4px;cursor:pointer;border:1px dashed var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary)}
+.smc-adopt-chip:hover{border-style:solid;color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
 .smc-card-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
 .smc-name-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
 .smc-name{font-size:13px;font-weight:650;margin:0;overflow-wrap:anywhere;font-family:var(--dsw-font-family,inherit)}
@@ -2187,6 +2286,16 @@ window.__ModuleLoader__.load({
 .smc-iso-summary .is-pending{color:var(--dsw-alias-brand-primary);font-weight:650}
 .smc-iso-summary .is-draft{color:var(--dsw-alias-brand-primary)}
 .smc-iso-summary .is-muted{opacity:.75}
+.smc-iso-pending{border:1px solid var(--dsw-alias-brand-primary);border-radius:8px;background:color-mix(in srgb, var(--dsw-alias-brand-primary) 6%, transparent)}
+.smc-iso-pending summary{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);border-radius:8px}
+.smc-pending-list{max-height:220px;overflow:auto;border-top:1px solid var(--dsw-alias-border-l1);padding:4px 10px 8px}
+.smc-pending-row{display:grid;grid-template-columns:minmax(8em,1fr) auto 12px auto;align-items:center;gap:8px;padding:2px 0;font-size:11.5px;line-height:1.6}
+.smc-pending-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.smc-pending-gloss{font-family:var(--dsw-font-family,inherit);color:var(--dsw-alias-label-secondary);margin-left:1px}
+.smc-pending-from{color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.smc-pending-arrow{color:var(--dsw-alias-label-secondary);text-align:center}
+.smc-pending-to{color:var(--dsw-alias-brand-primary);white-space:nowrap}
+.smc-pending-to.is-off{color:var(--dsw-alias-label-secondary)}
 .smc-iso-released{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 10px;border:1px solid var(--dsw-alias-brand-primary);border-radius:8px;background:color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);font-size:12px;color:var(--dsw-alias-label-primary)}
 .smc-iso-exempt{margin:0;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .smc-iso-legend{margin:0 0 8px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary);max-width:82ch}
@@ -2380,6 +2489,16 @@ window.__ModuleLoader__.load({
       }
 
 
+      const onAdopt = async (skill) => {
+        setBusyName(skill.name)
+        try {
+          const r = await api.adoptSkill(skill.name)
+          if (!r || r.ok === false) { say((r && (r.message || r.error)) || '收归失败', 'error'); return }
+          say('已收归自有目录：' + skill.name + '，现在可以按项目设置了')
+          await reload(true)
+        } catch (e) { say(e.message || String(e), 'error') } finally { setBusyName('') }
+      }
+
       const onUpdateSkill = async (name) => {
         try {
           const r = await api.updateSkill(name)
@@ -2434,7 +2553,7 @@ window.__ModuleLoader__.load({
         ),
         tab === 'overview' ? h(OverviewTab, {
           data, busyName, masterBusy,
-          onOpen: setDetailName, onSetTier, onMaster, say, onReload: () => reload(true),
+          onOpen: setDetailName, onSetTier, onAdopt, onMaster, say, onReload: () => reload(true),
         }) : null,
         tab === 'market' ? h(MarketTab, { say, reload, packs: data.packs || [] }) : null,
         tab === 'isolation' ? h(IsolationPage, { say, reload }) : null,

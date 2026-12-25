@@ -541,3 +541,45 @@ test('snapshot reports what the advertised catalog costs, and what 只露名字 
   assert.equal(none.body.contextTokens, 0)
   assert.equal(none.body.contextTokensBare, 0)
 })
+
+test('adopt-skill moves a skill out of a host-scanned root into the owned root', async () => {
+  const home = tmpdir()
+  const managed = path.join(home, 'skill-center-skills')
+  const skill = makeSkill(home, 'demo', '---\nname: demo\ndescription: 演示技能\n---\n正文\n')
+  const { routes } = makeHarness([skill], home, { harnessHome: home, userSkillsRoot: managed })
+  try {
+    const moved = await call(routes, 'adopt-skill', { method: 'POST', body: { name: 'demo' } })
+    assert.equal(moved.body.ok, true, JSON.stringify(moved.body))
+    assert.equal(fs.existsSync(path.join(home, 'skills', 'demo')), false, '原目录必须消失')
+    assert.equal(fs.existsSync(path.join(managed, 'demo', 'SKILL.md')), true, '要落进自有目录')
+
+    // 自有目录已有同名时不许覆盖：宁可报错，也不要悄悄替掉别人那份。
+    const again = makeSkill(home, 'demo', '---\nname: demo\ndescription: 第二份\n---\n')
+    void again
+    const dup = await call(routes, 'adopt-skill', { method: 'POST', body: { name: 'demo' } })
+    assert.equal(dup.body.ok, false)
+    assert.equal(dup.body.code, 'EXISTS')
+    assert.equal(fs.existsSync(path.join(home, 'skills', 'demo', 'SKILL.md')), true, '失败时原位置不动')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('adopt-skill refuses a skill that does not live in a host-scanned root', async () => {
+  const home = tmpdir()
+  const elsewhere = path.join(home, 'somewhere', 'demo')
+  fs.mkdirSync(elsewhere, { recursive: true })
+  const file = path.join(elsewhere, 'SKILL.md')
+  fs.writeFileSync(file, '---\nname: demo\ndescription: 别处来的\n---\n')
+  const { routes } = makeHarness([{ name: 'demo', description: '别处来的', source: 'custom', path: file }], home, {
+    harnessHome: home, userSkillsRoot: path.join(home, 'skill-center-skills'),
+  })
+  try {
+    const r = await call(routes, 'adopt-skill', { method: 'POST', body: { name: 'demo' } })
+    assert.equal(r.body.ok, false)
+    assert.equal(r.body.code, 'NOT_ADOPTABLE')
+    assert.equal(fs.existsSync(file), true, '拒绝时不许动文件')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
