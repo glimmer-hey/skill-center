@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { commonAncestor, projectRoots, skillsForRoot, localSkillNames, projectRootOf, isolationUnits, unitsFromProjects } from '../lib/workspaces.js'
+import { commonAncestor, projectRoots, skillsForRoot, localSkillNames, projectRootOf, isolationUnits, unitsFromProjects, readWorkspacePaths } from '../lib/workspaces.js'
 
 test('commonAncestor finds the deepest shared directory', () => {
   assert.equal(commonAncestor(['/a/b/c/d', '/a/b/c/e', '/a/b/c/f/g']), '/a/b/c')
@@ -127,4 +127,69 @@ test('the project list is the authority, not `.git`', () => {
   assert.equal(unitsFromProjects(null, live), null)
   // 非法条目被忽略，不会造出一行指向相对路径的东西
   assert.deepEqual(unitsFromProjects({ 'relative/dir': {}, '': {} }, live), null)
+})
+
+// 宿主 0.4.0 把 `workspace` 存储域升到版本 3：工作区不再记一个目录，改为拥有一个
+// 环境，目录在 `defaultEnvironmentId` 指向那条记录的 `resources` 里。按老字段读会
+// 一条都读不到，界面没有项目行、隔离对所有会话静默失效。
+test('workspace storage v3: directories come from the default environment', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-v3-'))
+  const harness = path.join(home, '.harness')
+  const work = path.join(home, 'notes', '10-work')
+  const workDecks = path.join(home, 'notes', '10-work-decks')
+  const life = path.join(home, 'notes', '20-life')
+  for (const p of [work, workDecks, life]) fs.mkdirSync(p, { recursive: true })
+  fs.mkdirSync(path.join(harness, 'storages'), { recursive: true })
+  fs.writeFileSync(path.join(harness, 'storages', 'workspace.json'), JSON.stringify({
+    version: 3,
+    tables: {
+      workspaces: {
+        'ws-1': { title: 'work', defaultEnvironmentId: 'env-1', sessionIds: [], updatedAt: 7 },
+        'ws-2': { title: 'life', defaultEnvironmentId: 'env-2', sessionIds: [], updatedAt: 8 },
+        'ws-3': { title: 'orphan', defaultEnvironmentId: 'no-such-env', sessionIds: [], updatedAt: 9 },
+      },
+      environments: {
+        'env-1': { resources: [{ kind: 'dir', path: work }, { kind: 'dir', path: workDecks }], updatedAt: 7 },
+        'env-2': { resources: [{ kind: 'dir', path: life }], updatedAt: 8 },
+      },
+    },
+  }))
+
+  const dirs = readWorkspacePaths(harness)
+  assert.deepEqual(dirs.map((d) => d.path).sort(), [work, workDecks, life].sort(),
+    '一个工作区拥有的多个目录都要读到；指向缺失环境的那条没有目录可读，跳过而不是报错')
+  assert.equal(dirs.find((d) => d.path === work)?.workspaceId, 'ws-1',
+    '目录带上它所属的工作区 id，调用方不必再猜')
+
+  const { roots } = projectRoots({ harnessHome: harness })
+  assert.deepEqual(roots.map((r) => r.name), ['10-work', '10-work-decks', '20-life'])
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('workspace storage v2 and v3 files both read, dead folders dropped', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-mixed-'))
+  const harness = path.join(home, '.harness')
+  const alive = path.join(home, 'alive')
+  fs.mkdirSync(alive, { recursive: true })
+  fs.mkdirSync(path.join(harness, 'storages'), { recursive: true })
+  const write = (body) => fs.writeFileSync(path.join(harness, 'storages', 'workspace.json'), JSON.stringify(body))
+
+  // 版本 2：数组 + 单目录，宿主升级前后都还在文件里
+  write({ tables: { workspaces: [{ path: alive, updatedAt: 1 }, { path: path.join(home, 'gone'), updatedAt: 2 }] } })
+  assert.deepEqual(readWorkspacePaths(harness).map((d) => d.path), [alive],
+    '老格式照旧读；指向已不存在目录的记录丢掉')
+
+  // 版本 3 的对象表；同一个文件里两种形态并行也不会读重
+  write({
+    tables: {
+      workspaces: { 'ws-a': { path: alive, defaultEnvironmentId: 'env-a', updatedAt: 1 } },
+      environments: { 'env-a': { resources: [{ kind: 'dir', path: alive }] } },
+    },
+  })
+  assert.deepEqual(readWorkspacePaths(harness).map((d) => d.path), [alive], '同一目录只出现一次')
+
+  // 文件缺失或不是 JSON：空列表，不抛
+  fs.rmSync(path.join(harness, 'storages', 'workspace.json'))
+  assert.deepEqual(readWorkspacePaths(harness), [])
+  fs.rmSync(home, { recursive: true, force: true })
 })

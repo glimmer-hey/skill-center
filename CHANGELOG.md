@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.2.5 — 2026-12-27
+
+### 修：宿主 0.4.0 升级后，项目行与隔离一起静默失效
+
+- 症状：宿主升到 `0.4.0-rc.1` 后，配置隔离页一行项目都没有（`/api/skill-center/scope-suggest` 返回 `units: 0`），页面没有报错。更要紧的是隔离对所有会话失效：会话里的技能目录与全局一样多，而 `/health`、`/snapshot` 全部正常，装上、能用、核心功能没了。
+- 根因：宿主把 `workspace` 存储域升到**版本 3**——工作区不再记一个目录，改为 `defaultEnvironmentId` 指向 `tables.environments` 里的一条环境，目录在那条记录的 `resources` 里（`kind: "dir"`，第一条是主目录）。`readWorkspacePaths` 仍按老字段 `row.path` 读，本机 41 条工作区一条都读不到；而 `scopeHidesAt` 在「查不到任何工作区」时返回 false，隐藏判定于是整体放行。
+- 修法：新增 `workspaceDirectories()`，v3 从默认环境的 `resources` 取目录（一个工作区可以有多个，全部计入），v2 仍读 `row.path`；`readWorkspacePaths` 只做去重与目录存在性检查。改动只落在 `lib/workspaces.js`，不 import 宿主内部包。
+- 验证：41 条工作区 → 10 个顶层项目行；全局 77 个技能，本工作区带 `cwd` 后 45 个，隐藏 32 个；测试 126 → 128 全过（新增「v3 多目录 + 指向缺失环境的那条跳过」「v2/v3 混用与死目录丢弃」两条用例）。
+- 其余 0.4.0 变更逐条核过、未命中插件使用的面：`std:timer`、forge 拆子服务、ptc 去 `executionMode`、`session/searchStream`、`workspace/follow`、transcript 宽度变量、`client-commands`/`input-trigger`。客户端槽位 `main` 与 `sidebar.panellist`、服务键 `connection`、`workingDirectory`、`webServer` 都还在。
+- `engines` 未改，仍是 `>=0.2.0 <0.5.0`：按严格 semver 这个区间不含预发布版，能装上是因为宿主按「含预发布」匹配；口径已写进 README，宿主要是收紧再按运行版本为下界改。
+
+### 文档
+
+- `docs/UPGRADE-HOST.md` 新增第 2 项「工作区存储形态」，写明这是同时废掉项目行与隔离的那种坑，并给出判据：`/scope-suggest` 的 `units` 必须大于 0。
+- 同一页的作用域过滤检查从「总数应相同」改成可判定的写法：带 `cwd` 的总数应小于全局，差值等于该行被隔离的技能数。
+- README 实测基线改为 `0.4.0-rc.1` + Node 24，并补 `engines` 与预发布版的匹配口径。
+
 ## 3.2.4 — 2026-12-25
 
 ### 修：隔离对模型根本没生效（改了两轮才修对）
