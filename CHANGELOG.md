@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.6 — 2026-12-27
+
+### 新：内置技能包跟进 open-pstack 1.0.3
+
+- 上游 1.0.3（npm 发布 2026-12-26 17:24 UTC）与内置 1.0.2 的差别很小：技能数仍是 69、文件数仍是 726，无增删技能。
+- 实文件只动 2 个：`poteto-mode/references/agy-tools.md` 与 `setup-pstack/references/runtimes.md`，都是 Antigravity 那段 `Model`（模型参数）说明——从固定档位枚举（`inherit` / `flash_lite` / `flash` / `pro`）改为「档位 + 会话内公开的模型显示名」，并要求 `setup-pstack` 逐条按 `invoke_subagent` 声明的枚举校验。
+- 69 个 `SKILL.md` 正文与上游逐字一致，差异只在本地中文简介与调用开关，导入方式照旧：除 `SKILL.md` 外一律取上游，`SKILL.md` 的 front-matter 取上游、只保留本地 `description`、`user-invocable`、`disable-model-invocation` 三个字段的值。
+- `make-bot-ui` 不在上游包内，排除规则未触发；`bundled/open-pstack/VERSION`、`bundled/open-pstack/package.json` 的 `version` 与 `releasedAt` 已同步；README、`bundled/open-pstack/NOTICE.md`、`docs/PROVENANCE.md` 的版本引用与核验记录一并更新。
+- 测试 128 项全过。
+
 ## 3.2.5 — 2026-12-27
 
 ### 修：宿主 0.4.0 升级后，项目行与隔离一起静默失效
