@@ -139,6 +139,30 @@ window.__ModuleLoader__.load({
       return q.split(/\s+/).filter(Boolean).every((token) => hay.includes(token))
     }
 
+    /** 技能的调用档位；没存过档位就是默认的「开启」。 */
+    function tierOf(skill) {
+      return skill && skill.tier && skill.tier !== '' ? skill.tier : 'on'
+    }
+
+    /**
+     * 一条技能是否命中当前筛选。任一维为 'all' 就是这一维不筛。
+     *
+     * 这段本来写在组件里，用组件内的 const 箭头函数判定档位；那种写法在渲染期
+     * 靠短路侥幸不报错，一旦点了档位就会撞上暂时性死区，整个面板直接黑屏。
+     * 放到模块级并收成一个函数后，判定不再依赖组件内的声明顺序。
+     */
+    function matchesFilters(skill, f) {
+      if (!skillMatchesQuery(skill, f.query)) return false
+      if (f.category !== 'all' && (skill.categoryId || 'other') !== f.category) return false
+      if (f.owner === 'own' && !skill.writable) return false
+      if (f.owner === 'readonly' && skill.writable) return false
+      const scopeMode = skill.scope ? skill.scope.mode : 'global'
+      if (f.scope === 'global' && scopeMode !== 'global') return false
+      if (f.scope === 'scoped' && scopeMode === 'global') return false
+      if (f.tier !== 'all' && tierOf(skill) !== f.tier) return false
+      return true
+    }
+
     function invocationModeMeta(skill) {
       const model = !!skill.modelInvocable
       const user = !!skill.userInvocable
@@ -772,17 +796,29 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 竖栏里的一行可点筛选：名字左对齐、条数右对齐，选中态整行高亮。 */
+    function railRow({ active, name, count, title, onClick }) {
+      return h('button', {
+        type: 'button',
+        className: 'smc-rail-row' + (active ? ' smc-rail-row--active' : ''),
+        'aria-pressed': active ? 'true' : 'false',
+        title: title || name,
+        onClick,
+      },
+        h('span', { className: 'smc-rail-row-name' }, name),
+        h('span', { className: 'smc-rail-row-count' }, String(count))
+      )
+    }
+
     function OverviewTab(props) {
       const d = props.data
       const [scanBusy, setScanBusy] = useState(false)
       const [panel, setPanel] = useState(null)
       const [query, setQuery] = useState('')
       const [categoryFilter, setCategoryFilter] = useState('all')
-      const [sourceFilter, setSourceFilter] = useState('all')
+      const [ownerFilter, setOwnerFilter] = useState('all')
       const [scopeFilter, setScopeFilter] = useState('all')
-      const [stateFilter, setStateFilter] = useState('all')
-      // 两个不常用的筛选默认收起，展开状态只是界面偏好，不进筛选条件
-      const [moreOpen, setMoreOpen] = useState(false)
+      const [tierFilter, setTierFilter] = useState('all')
 
       const [usageBusy, setUsageBusy] = useState(false)
       const [usageProgress, setUsageProgress] = useState('')
@@ -841,24 +877,67 @@ window.__ModuleLoader__.load({
       const usageMeta = d.usageMeta || { scannedAt: 0, files: 0 }
       const usageTotal = cards.reduce((n, s) => n + ((s.usage && s.usage.count) || 0), 0)
 
-      const sourceOptions = useMemo(() => {
-        const map = new Map()
-        for (const s of cards) if (!map.has(s.source)) map.set(s.source, s.sourceLabel || s.source)
-        return [...map.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'zh'))
-      }, [cards])
+      // 当前四个筛选维度收成一个普通对象，判定交给模块级的 matchesFilters。
+      const filterState = { query, category: categoryFilter, owner: ownerFilter, scope: scopeFilter, tier: tierFilter }
 
-      const filtered = useMemo(() => cards.filter((s) => {
-        if (!skillMatchesQuery(s, query)) return false
-        if (categoryFilter !== 'all' && (s.categoryId || 'other') !== categoryFilter) return false
-        if (sourceFilter !== 'all' && s.source !== sourceFilter) return false
-        const scopeMode = s.scope ? s.scope.mode : 'global'
-        if (scopeFilter === 'global' && scopeMode !== 'global') return false
-        if (scopeFilter === 'scoped' && scopeMode === 'global') return false
-        if (stateFilter === 'on' && !s.modelInvocable) return false
-        if (stateFilter === 'off' && s.modelInvocable) return false
-        if (stateFilter === 'new' && !s.isNew) return false
-        return true
-      }), [cards, query, categoryFilter, sourceFilter, scopeFilter, stateFilter])
+      const filtered = useMemo(
+        () => cards.filter((s) => matchesFilters(s, filterState)),
+        [cards, query, categoryFilter, ownerFilter, scopeFilter, tierFilter]
+      )
+
+      // 竖栏每一维的计数：除自身那一维外，其余条件都算上——否则搜了关键词还显示
+      // 全量数字，点进去就对不上。
+      const withFiltersExcept = (skip) => cards.filter(
+        (s) => matchesFilters(s, { ...filterState, [skip]: 'all' })
+      )
+
+      // 四个维度共用一个形状：值、文案、计数。行上不再挂「全部 xx」——不选任何一项
+      // 就是全部，再列一行 78 只是把同一个数字说四遍。点已选中的行＝取消。
+      // 四段按「这个维度真能把当前技能分得开吗」重排：调用档位取代原来的状态，
+      // 归属取代原来的来源。
+      // 顺序不是随手排的：按「区分为 → 可动性 → 诊断」排，行数也顺着 10 → 4 → 2 → 2 收敛。
+      // 实测当前 78 个技能，最大一档占比：分类 17%、可见范围 62%、归属 92%、档位 100%，
+      // 所以分类必须最靠前；归属与档位都近乎一边倒，一个垫底当诊断、一个紧随其后当动作。
+      const FACETS = [
+        {
+          dim: 'category', label: '分类', value: categoryFilter, onPick: setCategoryFilter,
+          // 分类清单是固定的一套，空的那一类仍要占一行（计数写 0），不能因为 0 个就消失。
+          options: (d.categories || []).map((c) => ({
+            id: c.id, name: c.name, hint: c.hint || '', test: (s) => (s.categoryId || 'other') === c.id,
+          })),
+        },
+        {
+          // 调用档位是管理动作本身（卡右上角那个下拉），状态只是它的投影。原来的
+          // 「模型可调用 / 不可调用」分法把「只给用户」也算进「可调用」，和隔离页
+          // 的说法对不上；按档位看才与你要做的操作一致。
+          dim: 'tier', label: '调用档位', value: tierFilter, onPick: setTierFilter,
+          options: [
+            { id: 'on', name: '开启', test: (s) => !s.tier || s.tier === 'on' },
+            { id: 'name-only', name: '只露名字', test: (s) => s.tier === 'name-only' },
+            { id: 'user-only', name: '只给用户', test: (s) => s.tier === 'user-only' },
+            { id: 'off', name: '关闭', test: (s) => s.tier === 'off' },
+          ],
+        },
+        {
+          dim: 'scope', label: '可见范围', value: scopeFilter, onPick: setScopeFilter,
+          options: [
+            { id: 'global', name: '全局', hint: '所有项目都能看到', test: (s) => !s.scope || s.scope.mode === 'global' },
+            { id: 'scoped', name: '有限制', hint: '只在勾选的项目里出现', test: (s) => !!(s.scope && s.scope.mode !== 'global') },
+          ],
+        },
+        {
+          // 来源有三个取值，其中「内置 5 / 运行时 1」只回答「是谁提供的」，不是管理
+          // 关心的「我能不能改」——内置与运行时都不能改，自定义都能改，两种分法在
+          // 当前数据上划出同一条线。所以按归属分两档，来源信息保留在每张卡片上。
+          dim: 'owner', label: '归属', value: ownerFilter, onPick: setOwnerFilter,
+          options: [
+            { id: 'own', name: '可写', hint: '插件自有根里的技能', test: (s) => !!s.writable },
+            { id: 'readonly', name: '只读', hint: '宿主或别的插件提供，只能改调用档位', test: (s) => !s.writable },
+          ],
+        },
+      ]
+      const facetPools = {}
+      for (const f of FACETS) facetPools[f.dim] = withFiltersExcept(f.dim)
 
       // One list: grouped by category for orientation, never a second navigation.
       const groups = useMemo(() => {
@@ -882,13 +961,11 @@ window.__ModuleLoader__.load({
         })
       }, [filtered, d.categories])
 
-      // 收起的筛选里有几个在用：按钮上直接显示，免得「明明筛了什么」看不出来。
-      const moreCount = (sourceFilter !== 'all' ? 1 : 0) + (scopeFilter !== 'all' ? 1 : 0)
-      const anyFilter = !!(query || categoryFilter !== 'all' || sourceFilter !== 'all' || scopeFilter !== 'all' || stateFilter !== 'all')
+      const anyFilter = !!(query || categoryFilter !== 'all' || ownerFilter !== 'all' || scopeFilter !== 'all' || tierFilter !== 'all')
       // 已在这一项上就退回全部，否则先清空再落到这一项：点数字看到的条数就是筛出来的条数。
       const onlyStat = (already, apply) => { resetFilters(); if (!already) apply() }
       const resetFilters = () => {
-        setQuery(''); setCategoryFilter('all'); setSourceFilter('all'); setScopeFilter('all'); setStateFilter('all')
+        setQuery(''); setCategoryFilter('all'); setOwnerFilter('all'); setScopeFilter('all'); setTierFilter('all')
       }
 
       return h('div', { className: 'smc-overview' },
@@ -909,16 +986,20 @@ window.__ModuleLoader__.load({
             h(Kpi, {
               value: onCount,
               label: '模型可调用',
-              active: stateFilter === 'on',
-              title: onCount > 0 ? '点一下只看这 ' + onCount + ' 个可调用的技能' : '没有可调用的技能',
-              onClick: onCount > 0 ? () => onlyStat(stateFilter === 'on', () => setStateFilter('on')) : null,
+              active: tierFilter === 'on',
+              title: onCount > 0 ? '点一下只看这 ' + onCount + ' 个档位为「开启」的技能' : '没有可调用的技能',
+              onClick: onCount > 0 ? () => onlyStat(tierFilter === 'on', () => setTierFilter('on')) : null,
             }),
             h(Kpi, {
               value: offCount,
               label: '模型不可调用',
-              active: stateFilter === 'off',
-              title: offCount > 0 ? '点一下只看这 ' + offCount + ' 个' : '没有模型不可调用的技能',
-              onClick: offCount > 0 ? () => onlyStat(stateFilter === 'off', () => setStateFilter('off')) : null,
+              // 不可调用不是一种档位：「只露名字 / 只给用户 / 关闭」以及宿主只读的都可能落进来，
+              // 一个指标格表达不了那个集合。所以这一格不做筛选入口，只报数，具体哪一档看左侧。
+              active: false,
+              title: offCount > 0
+                ? '这 ' + offCount + ' 个技能的档位不是「开启」；它们分散在几个档位里，按左侧「调用档位」逐档看'
+                : '所有技能的档位都是「开启」',
+              onClick: null,
             }),
             h(Kpi, {
               value: limitedCount,
@@ -983,55 +1064,41 @@ window.__ModuleLoader__.load({
             onDone: () => props.onReload?.(true),
           })
           : null,
-        h('div', { className: 'smc-toolbar', role: 'group', 'aria-label': '技能筛选' },
-          h('input', {
-            className: 'smc-input smc-toolbar-search', type: 'search',
-            placeholder: '搜索名称 / 简介 / 适用场景', value: query,
-            onChange: (e) => setQuery(e.target.value), 'aria-label': '搜索技能',
-          }),
-          h('label', { className: 'smc-filter' },
-            h('span', { className: 'smc-filter-label' }, '分类'),
-            h('select', { className: 'smc-select', value: categoryFilter, onChange: (e) => setCategoryFilter(e.target.value), 'aria-label': '按分类筛选' },
-              h('option', { value: 'all' }, '全部分类'),
-              (d.categories || []).map((c) => h('option', { key: c.id, value: c.id }, c.name)))
-          ),
-          h('label', { className: 'smc-filter' },
-            h('span', { className: 'smc-filter-label' }, '状态'),
-            h('select', { className: 'smc-select', value: stateFilter, onChange: (e) => setStateFilter(e.target.value), 'aria-label': '按状态筛选' },
-              h('option', { value: 'all' }, '全部状态'),
-              h('option', { value: 'on' }, '模型可调用'),
-              h('option', { value: 'off' }, '模型不可调用'),
-              h('option', { value: 'new' }, '新发现'))
-          ),
-          h('div', { className: 'smc-toolbar-tail' },
-            // 常用只有分类与状态；来源、可见范围留给「更多筛选」，不占常态宽度。
-            h('button', {
-              type: 'button',
-              className: 'smc-btn' + (moreOpen ? ' smc-btn--active' : ''),
-              'aria-expanded': moreOpen ? 'true' : 'false',
-              onClick: () => setMoreOpen((v) => !v),
-            }, moreCount > 0 ? '更多筛选 · ' + moreCount : '更多筛选'),
-            anyFilter ? h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: resetFilters }, '清空') : null,
-            h('span', { className: 'smc-toolbar-count' }, anyFilter ? '共 ' + filtered.length + ' / ' + d.total + ' 个' : '共 ' + d.total + ' 个')
-          ),
-          moreOpen
-            ? h('div', { className: 'smc-toolbar-more' },
-              h('label', { className: 'smc-filter' },
-                h('span', { className: 'smc-filter-label' }, '来源'),
-                h('select', { className: 'smc-select', value: sourceFilter, onChange: (e) => setSourceFilter(e.target.value), 'aria-label': '按来源筛选' },
-                  h('option', { value: 'all' }, '全部来源'),
-                  sourceOptions.map(([value, label]) => h('option', { key: value, value }, label)))
-              ),
-              h('label', { className: 'smc-filter' },
-                h('span', { className: 'smc-filter-label' }, '可见范围'),
-                h('select', { className: 'smc-select', value: scopeFilter, onChange: (e) => setScopeFilter(e.target.value), 'aria-label': '按可见范围筛选' },
-                  h('option', { value: 'all' }, '全部范围'),
-                  h('option', { value: 'global' }, '只看全局'),
-                  h('option', { value: 'scoped' }, '只看有限制'))
-              ))
-            : null
-        ),
+        // 使用说明留在竖栏上方：它是整页的说明，不参与筛选，也不该被挤进窄栏。
         h(UsageNotes, null),
+        h('div', { className: 'smc-body' },
+          // 筛选回到左侧竖栏：搜索 / 状态是下拉，分类与来源直接列成可点的行。
+          // 分类与来源本来就是「一次选一个」，列出来比下拉少一次点击，还能带上条数。
+          h('aside', { className: 'smc-rail', role: 'group', 'aria-label': '技能筛选' },
+            h('div', { className: 'smc-rail-title' }, '筛选'),
+            h('label', { className: 'smc-field-label' }, '搜索'),
+            h('input', {
+              className: 'smc-input', type: 'search',
+              placeholder: '名称 / 简介 / 适用场景', value: query,
+              onChange: (e) => setQuery(e.target.value), 'aria-label': '搜索技能',
+            }),
+            // 四个维度同构：标题行带总数，选项逐行列出并带计数。点已选中的项＝取消。
+            FACETS.map((f) => {
+              const pool = facetPools[f.dim]
+              return h('div', { key: f.dim, className: 'smc-rail-group', role: 'group', 'aria-label': '按' + f.label + '筛选' },
+                h('div', { className: 'smc-rail-group-title' },
+                  h('span', null, f.label),
+                  h('span', { className: 'smc-rail-group-count', title: '这一维不筛选时的总数' }, String(pool.length))
+                ),
+                f.options.map((opt) => {
+                  const active = f.value === opt.id
+                  const count = pool.filter(opt.test).length
+                  return railRow({
+                    key: f.dim + '-' + opt.id, active, name: opt.name, count,
+                    title: (opt.hint || opt.name) + ' · ' + count + ' 个技能' + (active ? '（再点一次取消）' : ''),
+                    onClick: () => f.onPick(active ? 'all' : opt.id),
+                  })
+                })
+              )
+            }),
+            h('div', { className: 'smc-rail-stats' }, anyFilter ? '共 ' + filtered.length + ' / ' + d.total + ' 个' : '共 ' + d.total + ' 个 · 未筛选'),
+            anyFilter ? h('button', { type: 'button', className: 'smc-btn smc-btn--ghost', onClick: resetFilters }, '清空筛选') : null
+          ),
         h('main', { className: 'smc-content smc-content--single', id: 'smc-cat-all' },
           filtered.length === 0 ? h('div', { className: 'smc-empty' }, '没有匹配的技能。换个关键词，或点「清空」把筛选退回去。') : null,
           groups.map((g) => h('section', { key: g.id, className: 'smc-group', id: 'smc-cat-' + g.id },
@@ -1056,6 +1123,7 @@ window.__ModuleLoader__.load({
               }),
             })
           ))
+        )
         )
       )
     }
@@ -1995,8 +2063,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    const CSS = `
-.smc-root{box-sizing:border-box;width:100%;height:100%;max-height:calc(100vh - 44px);overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:13px;line-height:1.5;font-family:var(--dsw-font-family,inherit)}
+    const CSS = `.smc-root{box-sizing:border-box;width:100%;height:100%;max-height:calc(100vh - 44px);overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:13px;line-height:1.5;font-family:var(--dsw-font-family,inherit)}
 .smc-root *{box-sizing:border-box}
 .smc-header{position:sticky;top:0;z-index:20;min-height:56px;padding:10px 16px 8px;background:var(--dsw-alias-bg-base);border-bottom:1px solid var(--dsw-alias-border-l1)}
 .smc-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
@@ -2016,7 +2083,6 @@ window.__ModuleLoader__.load({
 .smc-kpi-value{font-size:18px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}
 .smc-kpi-unit{font-size:11px;font-weight:400;color:var(--dsw-alias-label-secondary);margin-left:2px}
 .smc-kpi-label{font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-
 .smc-btn--mini{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;gap:4px;height:26px;padding:0 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:1;text-align:center;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
 .smc-btn--mini:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .smc-btn--mini:disabled{opacity:.5;cursor:default}
@@ -2039,7 +2105,9 @@ window.__ModuleLoader__.load({
 .smc-kpi--click:hover{animation-play-state:paused;border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
 .smc-kpi--click:disabled{opacity:.6;cursor:default;animation:none}
 @keyframes smc-breathe{0%,100%{border-color:var(--dsw-alias-border-l1);box-shadow:0 0 0 0 color-mix(in srgb, var(--dsw-alias-brand-primary) 0%, transparent)}50%{border-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, var(--dsw-alias-border-l1));box-shadow:0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent)}}
-@media (prefers-reduced-motion: reduce){.smc-kpi--click{animation:none}}
+
+@media (prefers-reduced-motion: reduce){.smc-kpi--click{animation:none}
+}
 .smc-kpi-action-icon{font-size:14px;line-height:1;color:var(--dsw-alias-brand-primary);font-weight:600}
 .smc-kpi-inline-icon{margin-right:4px;color:var(--dsw-alias-brand-primary);font-weight:600}
 .smc-kpi-corner{font-size:10px;line-height:1.2;color:var(--dsw-alias-brand-primary);white-space:nowrap}
@@ -2077,7 +2145,7 @@ window.__ModuleLoader__.load({
 .smc-content>.smc-group{width:100%;min-width:0}
 .smc-group-head{min-width:0}
 .smc-group-name{overflow-wrap:normal;white-space:nowrap}
-.smc-group-head .smc-group-name,.smc-source-child-name{flex:0 0 auto;white-space:nowrap}
+.smc-group-head .smc-group-name{flex:0 0 auto;white-space:nowrap}
 /* 分组不再套框：一条分隔线加一个稍大的标题就够，少一层边框就多一层层次 */
 .smc-group{border:0;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0;background:transparent;overflow:visible;scroll-margin-top:76px;padding-top:4px}
 .smc-group:first-of-type{border-top:0}
@@ -2203,33 +2271,37 @@ window.__ModuleLoader__.load({
 .smc-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.55;max-height:48vh;overflow:auto;margin:0}
 .smc-tier-ro{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);white-space:nowrap;cursor:default}
 .smc-tier-ro--off{opacity:.72;border-style:dashed}
-.smc-scope-actions{display:flex;gap:6px}
-.smc-iso-tag--off{border-style:dashed;opacity:.72}
 .smc-btn--active{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
-.smc-iso-row--pick{cursor:pointer}
-.smc-iso-row--child{padding-left:18px}
-.smc-iso-kind{font-size:10px;line-height:1.4;color:var(--dsw-alias-brand-primary);border:1px solid currentColor;border-radius:4px;padding:0 4px}
-.smc-toolbar{display:grid;grid-template-columns:minmax(160px,1fr) minmax(110px,152px) minmax(110px,152px) auto;align-items:center;gap:10px;padding:8px 12px;margin-bottom:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
-/* 一行里所有控件同高，眼睛扫过去是一条线 */
-.smc-toolbar .smc-input,.smc-toolbar .smc-select,.smc-toolbar .smc-btn{height:30px;box-sizing:border-box}
-.smc-toolbar .smc-select{padding:0 6px}
-.smc-toolbar .smc-input{padding:0 8px}
-.smc-toolbar-search{min-width:0;width:100%}
-.smc-toolbar-tail{display:flex;align-items:center;gap:8px;justify-self:end}
-.smc-toolbar-more{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1)}
-.smc-filter{display:flex;align-items:center;gap:4px;min-width:0}
-/* 下拉的宽度交给格子：原生 select 会按最长选项撑开，「可见范围」里有完整工作区路径，一撑就换行 */
-.smc-filter>.smc-select{flex:1 1 auto;width:0;min-width:0;text-overflow:ellipsis}
-.smc-filter-label{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
-.smc-toolbar-count{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap;justify-self:end}
+.smc-body{display:flex;gap:10px;align-items:flex-start;min-height:0;margin-bottom:10px}
+.smc-body>.smc-content{flex:1 1 auto;min-width:0}
+/* 筛选竖栏：搜索 / 状态下拉，分类与来源列成可点的行；整栏独立滚动，不把页面撑长 */
+.smc-rail{position:sticky;top:0;flex:0 0 176px;width:176px;max-height:calc(100vh - 196px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.smc-rail-title{font-size:12px;font-weight:650;color:var(--dsw-alias-label-primary);letter-spacing:.04em;text-transform:uppercase}
+/* 宽度交给竖栏，原生 select 按最长选项撑开会让整栏随内容变宽 */
+.smc-rail .smc-input{width:100%;box-sizing:border-box;height:28px;min-width:0;padding:0 8px}
+/* 档项名（筛选 / 搜索 / 分类 / 调用档位 / 可见范围 / 归属）用全亮，选项行与计数留灰：
+   名字是坐标，先把「这是哪一维」读清楚，值再逐层看。 */
+.smc-rail .smc-field-label{color:var(--dsw-alias-label-primary)}
+/* 分组用留白分，不用分隔线：24 行里四条线比留白更吵 */
+.smc-rail-group{display:flex;flex-direction:column;gap:1px;margin-top:10px}
+.smc-rail-group:first-of-type{margin-top:8px}
+.smc-rail-group-title{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:11px;font-weight:650;color:var(--dsw-alias-label-primary);padding:0 8px 3px}
+.smc-rail-group-count{font-variant-numeric:tabular-nums}
+/* 整栏只有三种状态，与面板其它选中态同一套语言：
+   灰 = 没选（label-secondary）；全亮 = 指上（label-primary）；主题色 = 选中（brand-primary）。
+   层级靠字号与字重区分（段标题 11px/650、行 12px/400），不靠透明度——透明度会让
+   同一层级在 hover、选中、计数之间出现四五种亮度。 */
+.smc-rail-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;min-height:24px;padding:2px 8px;border:0;border-left:2px solid transparent;border-radius:0 6px 6px 0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer;min-width:0}
+.smc-rail-row:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.smc-rail-row--active{background:var(--dsw-alias-bg-layer-2);border-left-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);font-weight:600}
+/* 选中后再指上去仍留在主题色，不要退回「全亮」——否则两种状态看起来一样 */
+.smc-rail-row--active:hover{color:var(--dsw-alias-brand-primary)}
+.smc-rail-row:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.smc-rail-row-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.smc-rail-row-count{justify-self:end;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.smc-rail-stats{font-size:11px;color:var(--dsw-alias-label-secondary);padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);margin-top:10px}
 .smc-content--single{display:block}
 .smc-content--single .smc-group{margin-bottom:14px}
-.smc-iso-panel{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.smc-iso-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:space-between}
-.smc-iso-list{max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:4px}
-.smc-iso-row{display:flex;align-items:center;gap:8px;font-size:12px}
-.smc-iso-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
-.smc-iso-tag{font-size:10px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:0 6px}
 .smc-detail-more,.smc-raw-details{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);padding:8px 12px}
 .smc-detail-more summary,.smc-raw-details summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.5}
 .smc-detail-more[open] summary,.smc-raw-details[open] summary{color:var(--dsw-alias-label-primary);margin-bottom:8px}
@@ -2270,11 +2342,25 @@ window.__ModuleLoader__.load({
 .smc-market-desc{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .smc-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px 14px;font-size:12px;box-shadow:0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent)}
 .smc-toast--error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
-@media (max-width:1100px){.smc-market-sources{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:1100px){}
-@media (max-width:820px){.smc-topline{flex-direction:column;align-items:stretch}}
-@media (max-width:860px){.smc-toolbar{grid-template-columns:1fr 1fr}.smc-toolbar-search{grid-column:1/-1}.smc-toolbar-tail{grid-column:1/-1;justify-self:stretch;justify-content:space-between}}
-@media (max-width:600px){.smc-grid{grid-template-columns:1fr}.smc-title-row{flex-direction:column}.smc-actions{justify-content:flex-start}}
-@media (prefers-reduced-motion:reduce){.smc-switch-knob{transition:none}}
+
+@media (max-width:1100px){.smc-market-sources{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:1100px){}
+
+@media (max-width:820px){.smc-topline{flex-direction:column;align-items:stretch}
+}
+
+@media (max-width:860px){.smc-body{flex-direction:column}
+.smc-rail{position:static;flex:1 1 auto;width:auto;align-self:stretch;max-height:none}
+}
+
+@media (max-width:600px){.smc-grid{grid-template-columns:1fr}
+.smc-title-row{flex-direction:column}
+.smc-actions{justify-content:flex-start}
+}
+
+@media (prefers-reduced-motion:reduce){.smc-switch-knob{transition:none}
+}
 /* 配置隔离页：四层——页头、概览数字、分段、主体。间距统一 10px。 */
 .smc-iso-page{display:flex;flex-direction:column;gap:10px;padding:12px 16px 24px;min-width:0}
 .smc-page-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
@@ -2332,7 +2418,6 @@ window.__ModuleLoader__.load({
 .smc-mx-col.is-exempt .smc-mx-collabel,.smc-mx-col.is-exempt .smc-mx-colcount{opacity:.6}
 .smc-mx-col.is-exempt .smc-mx-colbtn{cursor:default}
 .smc-mx-always{font-size:12px;font-weight:700;color:var(--dsw-alias-brand-primary);opacity:.5}
-.smc-mx-off{color:var(--dsw-alias-label-secondary);font-size:11px}
 .smc-mx-cell.is-fallback .smc-mx-box{box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, transparent)}
 .smc-mx-box{display:flex;align-items:center;justify-content:center;gap:2px;width:100%;height:34px;padding:0 4px;cursor:pointer}
 .smc-mx-box input{width:14px;height:14px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
@@ -2347,22 +2432,8 @@ window.__ModuleLoader__.load({
 .smc-mx-splitcell{background:var(--dsw-alias-bg-layer-2)}
 .smc-mx-split{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;font-size:11px;color:var(--dsw-alias-label-secondary);text-align:left}
 .smc-mx-split .smc-btn{height:24px;font-size:11px}
-/* 单个技能 */
-.smc-skill-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;overflow:auto;max-height:calc(100vh - 340px)}
-.smc-skill-listhead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);position:sticky;top:0;background:var(--dsw-alias-bg-layer-2);z-index:1}
 .smc-skill-listhead .smc-input{flex:1;min-width:0;height:28px}
-.smc-skill-row{border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px}
-.smc-skill-row:last-child{border-bottom:0}
-.smc-skill-main{display:flex;align-items:center;gap:8px;padding:6px 10px}
-.smc-skill-name{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22em}
-.smc-skill-cat{font-size:10px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:0 5px;white-space:nowrap}
-.smc-skill-now{margin-left:auto;color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:11px}
-.smc-skill-now.is-pending{color:var(--dsw-alias-brand-primary)}
-.smc-skill-now.is-pin{font-weight:650}
-.smc-skill-pick{flex:0 0 auto;height:26px}
-.smc-skill-roots{display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 10px 8px;border-top:1px dashed var(--dsw-alias-border-l1)}
-.smc-skill-roothit{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dsw-alias-label-secondary);cursor:pointer}
-.smc-skill-roothit input{width:13px;height:13px;margin:0;cursor:pointer;accent-color:var(--dsw-alias-brand-primary)}
+
 
 `
 

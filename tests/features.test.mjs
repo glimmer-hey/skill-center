@@ -284,19 +284,77 @@ test('one list: category is a filter, not a second navigation', () => {
   for (const gone of ['foldedKeys', 'onFold', 'setCollapsed', 'smc-fold-title', 'smc-rail-fold']) {
     assert.equal(src.includes(gone), false, gone + ' 不应再出现：分类不做折叠')
   }
-  // 顶部工具栏并列四个筛选维度，分类只是其中之一
-  assert.ok(src.includes("className: 'smc-toolbar'"), '必须有顶栏工具栏')
-  const labels = (src.match(/className: 'smc-filter-label'/g) || []).length
-  assert.equal(labels, 4, '分类 / 来源 / 可见范围 / 状态 四个筛选并列')
-  for (const label of ['分类', '来源', '可见范围', '状态']) {
+  // 筛选回到左侧竖栏：搜索是输入框；档位 / 分类 / 归属 / 可见范围列成可点的行
+  assert.ok(src.includes("className: 'smc-rail'"), '必须有左侧筛选竖栏')
+  const rail = src.slice(src.indexOf("className: 'smc-rail'"), src.indexOf("className: 'smc-content"))
+  const labels = (rail.match(/className: 'smc-field-label'/g) || []).length
+  assert.equal(labels, 1, '只剩「搜索」一个输入框字段，其余四个维度都是列表')
+  for (const label of ['搜索', '调用档位', '分类', '归属', '可见范围']) {
     assert.ok(src.includes(`'${label}'`), '缺少筛选维度：' + label)
   }
+  // 四个维度用同一套结构逐行列出（FACETS），下拉一个不留。
+  // 维度按管理动作取：调用档位（能改的开关）优先于「模型可调用」这类投影，
+  // 归属（可写 / 只读）优先于「来源」（内置与运行时都不可写，分不开管理动作）。
+  assert.ok(src.includes('const FACETS = ['), '四个筛选维度必须来自同一份 FACETS 定义')
+  for (const dim of ["dim: 'tier'", "dim: 'category'", "dim: 'owner'", "dim: 'scope'"]) {
+    assert.ok(src.includes(dim), '缺少维度：' + dim)
+  }
+  // 被替掉的两种分法不应再作为筛选条件存在
+  assert.equal(src.includes('stateFilter'), false, '「状态」已被调用档位取代')
+  assert.equal(src.includes('sourceFilter'), false, '「来源」已被归属取代')
+  assert.ok(src.includes("label: '调用档位'") && src.includes("label: '归属'"), '两个新维度的标题')
+  assert.ok(src.includes('TIERS_UI') && src.includes("'name-only'"), '调用档位四档要与卡片上的下拉同源')
+  assert.ok(rail.includes('FACETS.map'), '竖栏要按 FACETS 逐维渲染')
+  assert.equal(rail.includes('smc-select'), false, '竖栏里不应再有下拉框')
+  assert.ok(src.includes('function railRow('), '列表行要有统一的可点行组件')
+  // 某一档为 0 时那一行仍要保留：options 里定义的是完整清单，计数只用于显示。
+  // 一旦出现 options: (...) .filter(...)，0 个的那一档就会被裁掉。
+  const facetSrc = src.slice(src.indexOf('const FACETS = ['), src.indexOf('const facetPools'))
+  assert.equal(/options:[\s\S]*?\}\s*\.filter\(/.test(facetSrc), false, '计数为 0 的选项也要显示这一行')
+  assert.ok(facetSrc.includes('空的那一类仍要占一行'), '分类清单要是固定的一套，空类写 0')
+  // 「全部 xx」行不再重复列出：点已选中的项等于取消
+  assert.equal(rail.includes("name: '全部分类'"), false, '不再单列「全部分类」行，点中项取消即全部')
+  assert.ok(rail.includes("f.onPick(active ? 'all' : opt.id)"), '点已选中的项应取消该维筛选')
   // 单一列表：分组标题仍在，但不再有第二套导航
   assert.ok(src.includes("h('h2', { className: 'smc-group-name'"))
   assert.ok(src.includes('smc-content--single'))
   for (const gone of ['smc-index-switch', 'smc-rail-cat', 'sourceIndex', 'projectIndex.roots']) {
     assert.equal(src.includes(gone), false, gone + ' 是旧的双索引入口，必须移除')
   }
+})
+
+// 2026-12-27 实测事故：筛选判定写成组件内的 const 箭头函数、又放在 useMemo 之后，
+// 首屏因短路不报错，一点选项就撞暂时性死区，整个面板黑屏。这两条断言把「判定必须
+// 是模块级纯函数」和「调用档位真的能筛」都锁住。
+test('filter predicates live at module scope and filter by tier', () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const overviewAt = src.indexOf('    function OverviewTab(')
+  assert.ok(overviewAt > 0, '找不到 OverviewTab')
+  // 判定函数必须在组件之前定义：组件内的声明顺序会随改动漂移，模块级不会
+  for (const name of ['function tierOf(', 'function matchesFilters(']) {
+    const at = src.indexOf(name)
+    assert.ok(at > 0 && at < overviewAt, name + ' 必须是组件外的模块级函数')
+  }
+  // 组件里不该再自己定义一份判定，否则又回到作用域顺序上
+  const overviewBody = src.slice(overviewAt, src.indexOf('    const MARKET_DISCLAIMER'))
+  assert.equal(/const tierOf\s*=/.test(overviewBody), false, '组件内不应再声明 tierOf')
+  assert.equal(/function matchesFilters/.test(overviewBody), false, '组件内不应再声明 matchesFilters')
+
+  // 真的跑一遍：四维里档位/归属/范围各挡一种情况，证明判定按预期生效
+  const fnSrc = src.slice(src.indexOf('    function skillMatchesQuery'), src.indexOf('    function invocationModeMeta'))
+  const { matchesFilters, tierOf } = new Function(fnSrc + '\nreturn { matchesFilters, tierOf }')()
+  const base = { query: '', category: 'all', owner: 'all', scope: 'all', tier: 'all' }
+  const writableOn = { name: 'a', tier: 'on', writable: true }
+  const readonlyUserOnly = { name: 'b', tier: 'user-only', writable: false, scope: { mode: 'scoped', roots: ['/p'] } }
+
+  assert.equal(tierOf(writableOn), 'on', '没有 tier 字段时按默认「开启」')
+  assert.equal(tierOf({ name: 'c' }), 'on')
+  assert.equal(matchesFilters(writableOn, base), true, '各维为 all 时全部命中')
+  assert.equal(matchesFilters(readonlyUserOnly, { ...base, tier: 'on' }), false, '档位不同必须被筛掉')
+  assert.equal(matchesFilters(readonlyUserOnly, { ...base, tier: 'user-only' }), true, '按档位能选中')
+  assert.equal(matchesFilters(readonlyUserOnly, { ...base, owner: 'own' }), false, '只读不算可写')
+  assert.equal(matchesFilters(readonlyUserOnly, { ...base, scope: 'global' }), false, '受限不算全局')
+  assert.equal(matchesFilters(writableOn, { ...base, query: 'zzz' }), false, '关键词不命中要筛掉')
 })
 
 test('fixed frame: only the list scrolls; baseline left rail; drawer body is the sole drawer scroller', () => {
@@ -306,7 +364,7 @@ test('fixed frame: only the list scrolls; baseline left rail; drawer body is the
   assert.match(css, /\.smc-content\{[^}]*max-height:calc\(100vh - 196px\);overflow-y:auto;overscroll-behavior:contain/)
   assert.match(css, /\.smc-content>\*\{flex:0 0 auto;min-height:0\}/)
   // 筛选栏是固定框架的一部分，不随列表滚动；用 flex 还是 grid 排是排版细节，不锁。
-  assert.match(css, /\.smc-toolbar\{[^}]*display:(flex|grid)/)
+  assert.match(css, /\.smc-body\{[^}]*display:flex/)
   assert.match(css, /\.smc-drawer-body\{[^}]*overflow-y:auto;overscroll-behavior:contain/)
   assert.equal(src.includes('smc-drawer-listpane'), false)
   const drawer = src.slice(src.indexOf('function DetailDrawer('), src.indexOf('const PACK_ACTIVE'))

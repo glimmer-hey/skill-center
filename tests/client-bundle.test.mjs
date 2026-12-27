@@ -28,9 +28,9 @@ test('stats and actions share one row; filters stay separate', () => {
   const overrides = [...src.matchAll(/@media[^{]*\{[^}]*\.smc-kpis[^}]*\}/g)]
   assert.deepEqual(overrides, [], '不应有媒体查询改写 .smc-kpis 的列数')
   // 产生新技能的动作不能出现在筛选栏里
-  const toolbar = src.slice(src.indexOf("className: 'smc-toolbar'"), src.indexOf("className: 'smc-content"))
-  assert.equal(toolbar.includes('从链接安装'), false, '安装入口属于动作，不属于筛选')
-  assert.equal(toolbar.includes('新建技能'), false, '新建入口属于动作，不属于筛选')
+  const rail = src.slice(src.indexOf("className: 'smc-rail'"), src.indexOf("className: 'smc-content"))
+  assert.equal(rail.includes('从链接安装'), false, '安装入口属于动作，不属于筛选')
+  assert.equal(rail.includes('新建技能'), false, '新建入口属于动作，不属于筛选')
 })
 
 test('clickable modules breathe instead of using a dashed border', () => {
