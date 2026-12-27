@@ -8,7 +8,7 @@
 
 ## 0. 升级前先留后路
 
-1. 记下升级前基线：`curl -s http://127.0.0.1:<端口>/api/skill-center/health` 的 `total`（本机为 `85`）。
+1. 记下升级前基线：`curl -s http://127.0.0.1:<端口>/api/skill-center/health` 的 `total`。这个数只看「升级前后有没有变」，所以按你升级前读到的为准；本机 2026-12-27 是 `77`。
 2. 确认手里还有旧版宿主安装包，能回滚。
 
 ## 1. 插件是否还活着
@@ -49,8 +49,8 @@ curl -s http://127.0.0.1:<端口>/api/skill-center/snapshot \
   | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const m={};for(const k of j.skills)m[k.source]=(m[k.source]||0)+1;console.log(m)})'
 ```
 
-预期：`custom` 为 `69`（包内原地服务的 open-pstack 技能），其余为宿主自带与其他插件。
-`custom` 为 0 或缺失，说明 `registerProvider` 那一层变了，插件等于空壳。
+预期：`custom` = 包内 69 个 open-pstack 技能 + 自有根里新增的（收归、市场安装、新建）——本机当前是 72，多出的 3 个来自 `skill-center-skills`。
+`custom` 比 69 还少、或整类缺失，说明 `registerProvider` 那一层变了，插件等于空壳。
 
 ## 4. 作用域过滤是否还生效
 
