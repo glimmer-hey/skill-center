@@ -22,7 +22,11 @@ test('stats and actions share one row; filters stay separate', () => {
   // 数出统计条上有几个 Kpi，列数必须与之相等，否则最后一项会单独掉到第二行。
   const kpiCount = [...src.matchAll(/h\(Kpi, \{/g)].length
   assert.ok(kpiCount >= 4, '统计条至少四项')
-  assert.match(src, new RegExp('\\.smc-kpis\\{[^}]*grid-template-columns:repeat\\(' + kpiCount + ','))
+  // 指标带首格是范围选择器（auto），其后是 kpiCount 个 Kpi，再加一格「/ 菜单可用」。
+  // 列数必须覆盖这全部格子，否则最后一项会单独掉到第二行。
+  assert.match(src, new RegExp('\\.smc-kpis\\{[^}]*grid-template-columns:auto repeat\\(' + (kpiCount + 1) + ','))
+  assert.match(src, /className: 'smc-kpi smc-kpi--slash'/, '要有一格说明「/」菜单可用数')
+  assert.match(src, /className: 'smc-kpi smc-kpi--scope'/, '范围要作为指标带的第一格')
   assert.match(src, /\.smc-topline\{[^}]*display:flex/)
   assert.match(src, /\.smc-actions\{[^}]*display:flex/)
   const overrides = [...src.matchAll(/@media[^{]*\{[^}]*\.smc-kpis[^}]*\}/g)]
@@ -81,5 +85,6 @@ test('a broken view stays inside the panel instead of unmounting it', () => {
   // 快照是外部数据：字段缺失不该在渲染期抛 TypeError
   assert.match(source, /function normalizeSnapshot\(raw\)/)
   assert.match(source, /categories: Array\.isArray\(raw\.categories\)/)
-  assert.match(source, /const d = normalizeSnapshot\(await api\.snapshot\(\)\)/)
+  // 快照可以带 cwd（范围选择器），但必须仍然过 normalizeSnapshot
+  assert.match(source, /const d = normalizeSnapshot\(await api\.snapshot\([^)]*\)\)/)
 })

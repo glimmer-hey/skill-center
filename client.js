@@ -49,7 +49,8 @@ window.__ModuleLoader__.load({
     }
 
     const api = {
-      snapshot: () => apiCall('snapshot'),
+      // 带 cwd 时服务端按该目录算作用域：与「/」菜单用的是同一份隔离判定。
+      snapshot: (cwd) => apiCall('snapshot', cwd ? { params: { cwd } } : undefined),
       detail: (name) => apiCall('detail', { params: { name } }),
       setTier: (name, tier) => apiCall('set-tier', { method: 'POST', body: { name, tier } }),
       adoptSkill: (name) => apiCall('adopt-skill', { method: 'POST', body: { name } }),
@@ -189,13 +190,16 @@ window.__ModuleLoader__.load({
 
 
 
-    function useCenterData() {
+    function useCenterData(scopeCwd) {
       const [data, setData] = useState(null)
       const [error, setError] = useState('')
       const [loading, setLoading] = useState(true)
       const alive = useRef(true)
       const pending = useRef(null)
       const queued = useRef(false)
+      // 选择器改了就换口径重新取，但在飞请求不能读旧值，所以用 ref 兜住最新一个。
+      const cwdRef = useRef(scopeCwd || '')
+      cwdRef.current = scopeCwd || ''
       const reload = useCallback((silent) => {
         // Poll and action responses must never race: one read at a time, and
         // an explicit refresh arriving during a poll gets one fresh follow-up
@@ -207,7 +211,7 @@ window.__ModuleLoader__.load({
         const run = (async () => {
           let fresh = null
           try {
-            const d = normalizeSnapshot(await api.snapshot())
+            const d = normalizeSnapshot(await api.snapshot(cwdRef.current || undefined))
             fresh = d
             if (d && alive.current) { setData(d); setError('') }
             else if (alive.current) setError('技能目录返回了无法识别的数据')
@@ -236,7 +240,7 @@ window.__ModuleLoader__.load({
           queued.current = false
           pending.current = null
         }
-      }, [reload])
+      }, [reload, scopeCwd])
 
       return { data, error, loading, reload }
     }
@@ -871,6 +875,12 @@ window.__ModuleLoader__.load({
       }
 
       const cards = d.skills || []
+      // 当前范围的项目名：非空表示整页已限定到该项目（口径与「/」一致）。
+      const scopeName = useMemo(() => {
+        const hit = (props.targets || []).find((t) => t.root === props.scopeCwd)
+        return hit ? hit.name : ''
+      }, [props.targets, props.scopeCwd])
+      const userCount = cards.filter((s) => s.userInvocable).length
       const onCount = cards.filter((s) => s.modelInvocable).length
       const offCount = d.total - onCount
       const limitedCount = cards.filter((s) => s.scope && s.scope.mode !== 'global').length
@@ -974,13 +984,35 @@ window.__ModuleLoader__.load({
           '新发现 ' + d.newCount + ' 个技能：' + cards.filter((s) => s.isNew).map((s) => s.name).join('、')) : null,
         h('div', { className: 'smc-topline' },
           h('div', { className: 'smc-kpis' },
+            // 范围是指标带的**口径**，不是又一个筛选，所以占指标带的第一格：同样的分隔线、
+            // 同样的高度与内边距，读起来是「这一带数字都属于哪个范围」。
+            h('label', { className: 'smc-kpi smc-kpi--scope' },
+              h('span', { className: 'smc-kpi-label' }, '范围'),
+              h('select', {
+                className: 'smc-select smc-scope-select',
+                value: props.scopeCwd || '',
+                onChange: (e) => props.onScope(e.target.value),
+                'aria-label': '限定到某个工作区',
+                title: '选一个项目就只统计它可见的技能，与「/」菜单同一口径；选「全部」看全库',
+              },
+                h('option', { value: '' }, '全部（全库）'),
+                (props.targets || []).map((t) => h('option', { key: t.root, value: t.root }, t.name))
+              )
+            ),
+            // 「/」菜单只列用户可调用的技能，与「模型可调用」不是同一个数（该项目 43 vs 45）。
+            // 紧跟范围格，因为「/ 里有哪些」正是由这个口径决定的。
+            h('div', { className: 'smc-kpi smc-kpi--slash', title: '「/」菜单只列用户可调用的技能；口径与左侧范围一致' },
+              h('span', { className: 'smc-kpi-value' }, String(userCount)),
+              h('span', { className: 'smc-kpi-label' }, '「/」可调用')
+            ),
             // 指标即筛选：点一下只留这一类，再点一次退回全部。数字与列表始终对得上，
             // 因为点之前会先把别的筛选清掉；「技能总数」就是那个「退回全部」。
             h(Kpi, {
               value: d.total,
               label: '技能总数',
               active: !anyFilter,
-              title: anyFilter ? '点一下清空筛选，看全部 ' + d.total + ' 个' : '当前就是全部',
+              title: (scopeName ? '当前范围：' + scopeName + '，只有该项目可见的 ' + d.total + ' 个；选「全部」看全库' : '')
+                || (anyFilter ? '点一下清空筛选，看全部 ' + d.total + ' 个' : '当前就是全部'),
               onClick: anyFilter ? resetFilters : null,
             }),
             h(Kpi, {
@@ -2075,8 +2107,13 @@ window.__ModuleLoader__.load({
 .smc-tab--active{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}
 .smc-overview{padding:12px 16px 24px}
 .smc-topline{display:flex;align-items:stretch;gap:12px;margin:0 0 8px}
+/* 范围选择器贴在指标带左侧：它决定指标带的统计口径，不属于筛选 */
+/* 范围占指标带第一格：与其它指标格同高、同分隔线，读起来是「这一带数字属于哪个范围」 */
+.smc-kpi--scope{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;cursor:default}
+.smc-kpi--slash{cursor:default}
+.smc-scope-select{height:26px;max-width:9.5em;box-sizing:border-box;padding:0 6px;font-size:12px}
 /* 一层：指标带。整条一个容器，项与项之间只用一条竖线分开——数字是内容，不需要各自加框。 */
-.smc-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;flex:1 1 auto;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.smc-kpis{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:0;flex:1 1 auto;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .smc-kpi{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;background:transparent;border:0;border-right:1px solid var(--dsw-alias-border-l1);border-radius:0;padding:9px 12px;min-height:48px;box-sizing:border-box;text-align:left;min-width:0}
 .smc-kpis>.smc-kpi:last-child{border-right:0}
 .smc-kpi-main{display:flex;flex-direction:column;gap:1px;min-width:0;align-items:center;text-align:center}
@@ -2516,8 +2553,19 @@ window.__ModuleLoader__.load({
     }
 
     function App(props) {
-      const { data, error, loading, reload } = useCenterData()
+      // 范围选择器：默认「全部」＝不限定工作区，与管理全库的定位一致；选了某个项目才按
+      // 它的目录取快照，这样顶栏数字与「/」菜单用的是同一份隔离判定。
+      const [scopeCwd, setScopeCwd] = useState('')
+      const { data, error, loading, reload } = useCenterData(scopeCwd)
       const [tab, setTab] = useState('overview')
+      const [targets, setTargets] = useState([])
+      useEffect(() => {
+        let alive = true
+        api.isolation()
+          .then((r) => { if (alive) setTargets((r && r.targets) || []) })
+          .catch(() => {})
+        return () => { alive = false }
+      }, [])
       const [detailName, setDetailName] = useState(null)
       const [busyName, setBusyName] = useState('')
       const [masterBusy, setMasterBusy] = useState('')
@@ -2625,6 +2673,7 @@ window.__ModuleLoader__.load({
         tab === 'overview' ? h(OverviewTab, {
           data, busyName, masterBusy,
           onOpen: setDetailName, onSetTier, onAdopt, onMaster, say, onReload: () => reload(true),
+          targets, scopeCwd, onScope: setScopeCwd,
         }) : null,
         tab === 'market' ? h(MarketTab, { say, reload, packs: data.packs || [] }) : null,
         tab === 'isolation' ? h(IsolationPage, { say, reload }) : null,

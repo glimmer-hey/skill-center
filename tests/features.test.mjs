@@ -357,6 +357,26 @@ test('filter predicates live at module scope and filter by tier', () => {
   assert.equal(matchesFilters(writableOn, { ...base, query: 'zzz' }), false, '关键词不命中要筛掉')
 })
 
+// 面板数字原来落在「所有工作区之外」，隔离判定因此放行，显示的是全库 78；而「/」菜单按
+// 会话 cwd 过滤。两者口径不同，用户看到的是「面板说开启、/ 里没有」。这条锁住对齐方式：
+// 选择器默认全部，选了项目就把该项目目录作为 cwd 交给 snapshot，服务端用同一份隔离判定。
+test('panel scope: 全部 by default, a project sends its cwd to snapshot', () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  // 请求侧：snapshot 接受 cwd，并放进 query
+  assert.match(src, /snapshot: \(cwd\) => apiCall\('snapshot', cwd \? \{ params: \{ cwd \} \} : undefined\)/
+    , 'api.snapshot 必须能把 cwd 传下去')
+  assert.match(src, /await api\.snapshot\(cwdRef\.current \|\| undefined\)/, '取快照要带上当前范围')
+  // 默认值：空字符串＝全部，不是某个项目
+  assert.match(src, /const \[scopeCwd, setScopeCwd\] = useState\(''\)/, '范围默认必须是「全部」')
+  assert.match(src, /\{ value: '' \}, '全部（全库）'/, '「全部」选项的值必须是空串')
+  // 选择器与命中名：选了项目要把项目名写进指标格的解释里
+  assert.ok(src.includes("h('span', { className: 'smc-kpi-label' }, '范围')"), '要有范围选择器')
+  assert.ok(src.includes('const scopeName = useMemo('), '要能算出当前范围的项目名')
+  assert.ok(src.includes("current 范围") === false && src.includes("'当前范围：'"), '指标格要说明当前范围')
+  // 口径切换要重新取数，否则数字还是旧的
+  assert.match(src, /\}, \[reload, scopeCwd\]\)/, '范围变化要触发重新取快照')
+})
+
 test('fixed frame: only the list scrolls; baseline left rail; drawer body is the sole drawer scroller', () => {
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const css = src.slice(src.indexOf('const CSS = `'), src.indexOf('@media (max-width'))
